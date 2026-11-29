@@ -33,7 +33,7 @@ export async function openVoiceSettings() {
 
 // Same interface as Reader in reader.js.
 export class NativeReader {
-  constructor({ onSentence = () => {}, onState = () => {}, onEnd = () => {} } = {}) {
+  constructor({ onSentence = () => {}, onState = () => {}, onEnd = () => {}, onVoiceNotice = () => {} } = {}) {
     this.sentences = [];
     this.index = 0;
     this.offset = 0;
@@ -42,9 +42,11 @@ export class NativeReader {
     this.rate = 0.95;
     this.pitch = 1;
     this.volume = 1;
+    this.gaps = [];
     this.onSentence = onSentence;
     this.onState = onState;
     this.onEnd = onEnd;
+    this.onVoiceNotice = onVoiceNotice;
     this.ready = this.attach();
   }
 
@@ -65,6 +67,7 @@ export class NativeReader {
       if (typeof offset === 'number') this.offset = this.wordStart(offset);
       if (playing !== this.playing) { this.playing = playing; this.onState(playing); }
     });
+    await p.addListener('notice', ({ text }) => this.onVoiceNotice(text));
     await p.addListener('end', () => {
       this.playing = false; this.offset = 0; this.onState(false); this.onEnd();
     });
@@ -85,7 +88,7 @@ export class NativeReader {
     this.offset = 0;
     this.onSentence(this.index);
     const p = (await this.ready).api;
-    await p.setText({ sentences });
+    await p.setText({ sentences, gaps: this.gaps });
   }
 
   async play(from = this.index, offset = 0) {
@@ -127,6 +130,18 @@ export class NativeReader {
     i = Math.min(Math.max(0, i), this.sentences.length - 1);
     if (this.playing) this.play(i);
     else { this.index = i; this.offset = 0; this.onSentence(i); }
+  }
+
+  seekTo(i, offset = 0) {
+    i = Math.min(Math.max(0, i), this.sentences.length - 1);
+    if (this.playing) this.play(i, offset);
+    else { this.index = i; this.offset = offset; this.onSentence(i); }
+  }
+
+  // Takes effect for sentences queued from now on (the engine holds a few ahead).
+  setGaps(g) {
+    this.gaps = g || [];
+    this.ready.then((b) => b.api.setGaps({ gaps: this.gaps })).catch(() => {});
   }
 
   next() { this.seek(this.index + 1); }

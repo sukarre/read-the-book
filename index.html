@@ -78,6 +78,7 @@
     <p id="figCaption" class="fig-caption"></p>
   </aside>
 
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <footer id="player" class="player" hidden>
     <div id="figChips" class="fig-chips" hidden aria-label="Figures mentioned here"></div>
     <div class="seek-row">
@@ -97,9 +98,15 @@
       <button id="prevBtn" class="icon" aria-label="Previous sentence" title="Previous (←)">
         <svg viewBox="0 0 24 24"><path d="M6 6h2v12H6zM9.5 12l8.5 6V6z"/></svg>
       </button>
+      <button id="back10Btn" class="icon skip" type="button" aria-label="Back 10 seconds" title="Back 10 seconds (J)">
+        <svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 1-8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M12.5 1v6l-4.5-3z"/><text x="12" y="15.4" text-anchor="middle">10</text></svg>
+      </button>
       <button id="playBtn" class="icon play" aria-label="Play" title="Play / pause (Space)">
         <svg id="playIcon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
         <svg id="pauseIcon" viewBox="0 0 24 24" hidden><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>
+      </button>
+      <button id="fwd10Btn" class="icon skip" type="button" aria-label="Forward 10 seconds" title="Forward 10 seconds (L)">
+        <svg viewBox="0 0 24 24"><path d="M12 4a8 8 0 1 0 8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M11.5 1v6l4.5-3z"/><text x="12" y="15.4" text-anchor="middle">10</text></svg>
       </button>
       <button id="nextBtn" class="icon" aria-label="Next sentence" title="Next (→)">
         <svg viewBox="0 0 24 24"><path d="M16 6h2v12h-2zM6 18l8.5-6L6 6z"/></svg>
@@ -139,6 +146,12 @@
       <label>Pitch <span id="pitchVal"></span>
         <input id="pitch" type="range" min="0.7" max="1.3" step="0.05" />
       </label>
+      <label>Pause after a sentence <span id="sentPauseVal"></span>
+        <input id="sentPause" type="range" min="0" max="3" step="0.1" />
+      </label>
+      <label>Pause after a paragraph <span id="paraPauseVal"></span>
+        <input id="paraPause" type="range" min="0" max="5" step="0.25" />
+      </label>
       <label>Sleep timer
         <select id="sleepSelect">
           <option value="0">Off</option>
@@ -160,7 +173,6 @@
     </div>
   </footer>
 
-  <script src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js" defer></script>
   <script type="module" src="app.js"></script>
 </body>
 </html>

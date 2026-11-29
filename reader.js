@@ -19,6 +19,8 @@ export function voiceScore(v) {
   return s;
 }
 
+const shortName = (v) => v.name.replace(/^Microsoft /, '').replace(/ Online \(Natural\).*$/, '').replace(/ - .*$/, '');
+
 export function isNaturalVoice(v) { return voiceScore(v) >= 45; }
 
 export function getVoices() {
@@ -35,7 +37,7 @@ export function getVoices() {
 
 // ---------- Player ----------
 export class Reader {
-  constructor({ onSentence = () => {}, onState = () => {}, onEnd = () => {} } = {}) {
+  constructor({ onSentence = () => {}, onState = () => {}, onEnd = () => {}, onVoiceNotice = () => {} } = {}) {
     this.synth = window.speechSynthesis;
     this.sentences = [];
     this.index = 0;
@@ -46,12 +48,57 @@ export class Reader {
     this.volume = 1;
     this.gen = 0;          // increments on every start/stop so stale callbacks are ignored
     this.current = null;   // keep a reference: Chrome can garbage-collect utterances mid-speech
+    this.gaps = [];        // gaps[i]: milliseconds of silence after sentence i (sentence / paragraph pauses)
     this.onSentence = onSentence;
     this.onState = onState;
     this.onEnd = onEnd;
+    this.onVoiceNotice = onVoiceNotice;
+    // Online voices (Edge "Natural", Chrome "Google") are streamed from the internet. When they
+    // fail, read with the best voice installed on this device until the connection is back.
+    this.onlineVoiceFailed = false;
+    window.addEventListener('online', () => {
+      if (!this.onlineVoiceFailed) return;
+      this.onlineVoiceFailed = false;
+      if (this.voice) this.onVoiceNotice(`Back online: reading with ${shortName(this.voice)} again.`);
+    });
+    window.addEventListener('offline', () => {
+      const v = this.voice;
+      if (v && v.localService === false) {
+        const f = this.localVoice(v);
+        this.onVoiceNotice(f ? `No internet: reading with ${shortName(f)} until the connection is back.`
+          : 'No internet, and no offline voice is installed for this language.');
+      }
+    });
   }
 
   get supported() { return !!this.synth; }
+
+  /** Best voice installed on this device for the same language as v (null if none). */
+  localVoice(v) {
+    const lang = (v?.lang || '').toLowerCase().split(/[-_]/)[0];
+    const all = this.synth.getVoices().filter((x) => x.localService !== false);
+    const same = all.filter((x) => x.lang.toLowerCase().split(/[-_]/)[0] === lang);
+    const exact = same.filter((x) => x.lang.toLowerCase() === (v?.lang || '').toLowerCase());
+    const pool = exact.length ? exact : same;
+    return pool.sort((a, b) => voiceScore(b) - voiceScore(a))[0] || null;
+  }
+
+  /** The voice to speak with now: the chosen one, or an installed one while offline. */
+  activeVoice() {
+    const v = this.voice;
+    if (v && v.localService === false && (this.onlineVoiceFailed || navigator.onLine === false)) return this.localVoice(v) || v;
+    return v;
+  }
+
+  // An online voice failed: switch to an installed voice. Returns false if there is none to switch to.
+  fallBackFromOnline(voice) {
+    if (!voice || voice.localService !== false || this.onlineVoiceFailed) return false;
+    const f = this.localVoice(voice);
+    if (!f) return false;
+    this.onlineVoiceFailed = Date.now();
+    this.onVoiceNotice(`${shortName(voice)} needs the internet and is not responding. Reading with ${shortName(f)} for now.`);
+    return true;
+  }
 
   load(sentences, startAt = 0) {
     this.stop();
@@ -65,6 +112,9 @@ export class Reader {
   // resume() continues the current sentence from the word where it was paused.
   play(from = this.index, offset = 0) {
     if (!this.sentences.length || !this.synth) return;
+    // The 'online' event never fires if the connection never dropped (the voice server had a hiccup):
+    // try the chosen online voice again a minute later.
+    if (this.onlineVoiceFailed && navigator.onLine !== false && Date.now() - this.onlineVoiceFailed > 60000) this.onlineVoiceFailed = false;
     this.index = Math.min(Math.max(0, from), this.sentences.length - 1);
     this.offset = offset;
     this.playing = true;
@@ -83,7 +133,8 @@ export class Reader {
     const text = full.slice(base);
     this.onSentence(this.index);
     const u = new SpeechSynthesisUtterance(text);
-    if (this.voice) { u.voice = this.voice; u.lang = this.voice.lang; }
+    const voice = this.activeVoice();
+    if (voice) { u.voice = voice; u.lang = voice.lang; }
     u.rate = this.rate;
     u.pitch = this.pitch;
     u.volume = this.volume;
@@ -110,6 +161,11 @@ export class Reader {
         return;
       }
       console.warn('Speech error', e.error, 'on sentence', this.index);
+      // An online voice that can't reach its server: say the same sentence again with an installed voice.
+      if (!started && this.fallBackFromOnline(voice)) {
+        setTimeout(() => { if (gen === this.gen) this.speakCurrent(gen); }, 80);
+        return;
+      }
       this.advance(gen);
     };
     this.current = u;
@@ -118,6 +174,12 @@ export class Reader {
     // cancel(). If nothing started within a few seconds, speak it again (once or twice).
     setTimeout(() => {
       if (gen !== this.gen || started || this.current !== u) return;
+      // Online voices also drop an utterance now and then: retry once before giving up on them.
+      if ((retry >= 1 || navigator.onLine === false) && this.fallBackFromOnline(voice)) {
+        this.synth.cancel();
+        setTimeout(() => { if (gen === this.gen) this.speakCurrent(gen); }, 80);
+        return;
+      }
       if (retry >= 2) { console.warn('Speech did not start'); this.pause(); return; }
       this.synth.cancel();
       setTimeout(() => { if (gen === this.gen) this.speakCurrent(gen, retry + 1); }, 80);
@@ -127,9 +189,10 @@ export class Reader {
   advance(gen) {
     this.offset = 0;
     if (this.index < this.sentences.length - 1) {
+      const gap = this.gaps[this.index] ?? 120;
       this.index++;
-      // Small natural pause between sentences.
-      setTimeout(() => { if (gen === this.gen) this.speakCurrent(gen); }, 120);
+      // Natural pause between sentences, longer at the end of a paragraph.
+      setTimeout(() => { if (gen === this.gen) this.speakCurrent(gen); }, gap);
     } else {
       this.playing = false;
       this.gen++;
@@ -168,6 +231,15 @@ export class Reader {
     else { this.index = i; this.offset = 0; this.onSentence(i); }
   }
 
+  // Jump to a character offset inside sentence i (used by the 10-second skip buttons).
+  seekTo(i, offset = 0) {
+    i = Math.min(Math.max(0, i), this.sentences.length - 1);
+    if (this.playing) this.play(i, offset);
+    else { this.index = i; this.offset = offset; this.onSentence(i); }
+  }
+
+  setGaps(g) { this.gaps = g || []; }
+
   next() { this.seek(this.index + 1); }
   prev() { this.seek(this.index - 1); }
 
@@ -181,7 +253,8 @@ export class Reader {
   preview(text) {
     this.pause();
     const u = new SpeechSynthesisUtterance(text);
-    if (this.voice) { u.voice = this.voice; u.lang = this.voice.lang; }
+    const voice = this.activeVoice();
+    if (voice) { u.voice = voice; u.lang = voice.lang; }
     u.rate = this.rate; u.pitch = this.pitch; u.volume = this.volume;
     this.current = u;
     this.synth.speak(u);

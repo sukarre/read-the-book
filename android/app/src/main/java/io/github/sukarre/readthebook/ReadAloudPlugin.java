@@ -54,7 +54,14 @@ public class ReadAloudPlugin extends Plugin implements Speaker.Listener {
     @PluginMethod
     public void setText(PluginCall call) {
         List<String> list = Speaker.toList(call.getArray("sentences", new JSArray()));
-        speaker.onMain(() -> { speaker.setText(list); call.resolve(); });
+        List<Integer> gaps = Speaker.toIntList(call.getArray("gaps", new JSArray()));
+        speaker.onMain(() -> { speaker.setText(list); speaker.setGaps(gaps); call.resolve(); });
+    }
+
+    @PluginMethod
+    public void setGaps(PluginCall call) {
+        List<Integer> gaps = Speaker.toIntList(call.getArray("gaps", new JSArray()));
+        speaker.onMain(() -> { speaker.setGaps(gaps); call.resolve(); });
     }
 
     @PluginMethod
@@ -108,6 +115,9 @@ public class ReadAloudPlugin extends Plugin implements Speaker.Listener {
     // ---------- Speaker events -> JavaScript ----------
     @Override public void onSentence(int index) {
         JSObject o = new JSObject(); o.put("index", index); notifyListeners("sentence", o);
+    }
+    @Override public void onNotice(String text) {
+        JSObject o = new JSObject(); o.put("text", text); notifyListeners("notice", o);
     }
     @Override public void onRange(int index, int start) {
         JSObject o = new JSObject(); o.put("index", index); o.put("start", start); notifyListeners("range", o);

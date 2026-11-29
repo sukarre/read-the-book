@@ -31,6 +31,7 @@ public class Speaker {
         void onRange(int index, int start);
         void onState(boolean playing, int index, int offset);
         void onEnd();
+        void onNotice(String text);
     }
 
     private static Speaker instance;
@@ -40,7 +41,7 @@ public class Speaker {
     }
 
     private static final int AHEAD = 3;          // sentences queued in the engine
-    private static final long GAP_MS = 140;      // calm pause between sentences
+    private static final long GAP_MS = 140;      // pause between sentences when no gaps were given
 
     private final Context ctx;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -49,18 +50,21 @@ public class Speaker {
     private final List<Runnable> pending = new ArrayList<>();
 
     private List<String> sentences = new ArrayList<>();
+    private List<Integer> gaps = new ArrayList<>(); // gaps.get(i): silence (ms) after sentence i
     private int gen = 0;
     private boolean playing = false;
     private int startIndex = 0, startOffset = 0;
     private int current = 0, currentOffset = 0;
     private int nextToQueue = 0;
     private String voiceName = null;
+    private long networkFailedAt = 0;     // when a voice that needs the internet last failed
     private float rate = 0.95f, pitch = 1f, volume = 1f;
     private String title = "Read the Book";
 
     private Listener listener;
     private PowerManager.WakeLock wakeLock;
     private AudioFocusRequest focusRequest;
+    private boolean resumeOnFocus = false; // paused by a short interruption (notification sound, call)
 
     private Speaker(Context ctx) {
         this.ctx = ctx;
@@ -87,6 +91,12 @@ public class Speaker {
         stopInternal(false);
         sentences = s;
         current = 0; currentOffset = 0;
+    }
+
+    public void setGaps(List<Integer> g) { gaps = g; }
+
+    private long gapAfter(int i) {
+        return (i >= 0 && i < gaps.size()) ? Math.max(0, gaps.get(i)) : GAP_MS;
     }
 
     // ---------- Voices ----------
@@ -128,6 +138,8 @@ public class Speaker {
             }
             if (sentences.isEmpty()) return;
             this.voiceName = voice; this.rate = rate; this.pitch = pitch; this.volume = volume;
+            // Try the online voice again a minute after it failed, once the phone is back online.
+            if (networkFailedAt != 0 && isOnline() && System.currentTimeMillis() - networkFailedAt > 60000) networkFailedAt = 0;
             if (title != null && !title.isEmpty()) this.title = title;
             begin(index, offset);
         });
@@ -164,16 +176,55 @@ public class Speaker {
         try {
             Set<Voice> all = tts.getVoices();
             if (all != null) for (Voice v : all) {
-                if (v.getName().equals(voiceName)) { tts.setVoice(v); return; }
+                if (!v.getName().equals(voiceName)) continue;
+                // Voices marked "online" stream from Google's servers: without internet use the
+                // matching voice installed on the phone instead.
+                if (v.isNetworkConnectionRequired() && (networkFailedAt != 0 || !isOnline())) {
+                    Voice local = localVoice(all, v);
+                    if (local != null) { tts.setVoice(local); return; }
+                }
+                tts.setVoice(v);
+                return;
             }
         } catch (Exception ignored) { }
+    }
+
+    /** Best installed (offline) voice for the same language as v; null if there is none. */
+    private static Voice localVoice(Set<Voice> all, Voice v) {
+        String twin = v.getName().replace("-network", "-local");
+        Voice best = null;
+        for (Voice x : all) {
+            if (x.isNetworkConnectionRequired()) continue;
+            Set<String> f = x.getFeatures();
+            if (f != null && f.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED)) continue;
+            if (x.getName().equals(twin)) return x;
+            if (!x.getLocale().getLanguage().equals(v.getLocale().getLanguage())) continue;
+            int score = x.getQuality() + (x.getLocale().equals(v.getLocale()) ? 1000 : 0);
+            int bestScore = best == null ? -1 : best.getQuality() + (best.getLocale().equals(v.getLocale()) ? 1000 : 0);
+            if (score > bestScore) best = x;
+        }
+        return best;
+    }
+
+    private boolean isOnline() {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) ctx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            android.net.Network n = cm.getActiveNetwork();
+            android.net.NetworkCapabilities c = n == null ? null : cm.getNetworkCapabilities(n);
+            return c != null && c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Exception e) {
+            return true; // can't tell: keep the chosen voice
+        }
     }
 
     private void enqueueNext() {
         int i = nextToQueue++;
         String text = sentences.get(i);
         if (i == startIndex && startOffset > 0) text = text.substring(startOffset);
-        if (i != startIndex) tts.playSilentUtterance(GAP_MS, TextToSpeech.QUEUE_ADD, "gap:" + gen + ":" + i);
+        if (i != startIndex) {
+            long gap = gapAfter(i - 1);
+            if (gap > 0) tts.playSilentUtterance(gap, TextToSpeech.QUEUE_ADD, "gap:" + gen + ":" + i);
+        }
         Bundle params = new Bundle();
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
         tts.speak(text, TextToSpeech.QUEUE_ADD, params, gen + ":" + i);
@@ -189,18 +240,23 @@ public class Speaker {
     /** Paused by the notification button or by losing audio focus (a call, another player). */
     public void pauseFromSystem() {
         main.post(() -> {
-            if (!playing) return;
+            // Pause pressed during an interruption: don't resume when it ends.
+            if (!playing) { if (resumeOnFocus) { resumeOnFocus = false; release(); } return; }
             stopInternal(true);
             if (listener != null) listener.onState(false, current, currentOffset);
         });
     }
 
-    private void stopInternal(boolean keepNotification) {
+    private void stopInternal(boolean keepNotification) { stopInternal(keepNotification, false); }
+
+    private void stopInternal(boolean keepNotification, boolean keepFocus) {
         gen++;
         boolean was = playing;
         playing = false;
+        if (!keepFocus) resumeOnFocus = false;
         if (ready) tts.stop();
-        release();
+        if (keepFocus) { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); }
+        else release();
         if (!keepNotification) ReaderService.dismiss(ctx);
         else if (was) ReaderService.update(ctx, false, title);
     }
@@ -226,7 +282,12 @@ public class Speaker {
         @Override public void onStart(String id) { main.post(() -> started(id)); }
         @Override public void onDone(String id) { main.post(() -> done(id)); }
         @Override @Deprecated public void onError(String id) { main.post(() -> done(id)); }
-        @Override public void onError(String id, int code) { main.post(() -> done(id)); }
+        @Override public void onError(String id, int code) {
+            main.post(() -> {
+                if (code == TextToSpeech.ERROR_NETWORK || code == TextToSpeech.ERROR_NETWORK_TIMEOUT) networkError(id);
+                else done(id);
+            });
+        }
         @Override public void onRangeStart(String id, int start, int end, int frame) {
             main.post(() -> range(id, start));
         }
@@ -257,6 +318,16 @@ public class Speaker {
         if (i < 0 || !playing) return;
         currentOffset = base(i) + start;
         if (listener != null) listener.onRange(i, currentOffset);
+    }
+
+    /** The online voice could not reach its server: say the same sentence again with an installed voice. */
+    private void networkError(String id) {
+        int i = indexOf(id);
+        if (i < 0 || !playing) return;
+        if (networkFailedAt != 0) { done(id); return; } // already on the installed voice
+        networkFailedAt = System.currentTimeMillis();
+        if (listener != null) listener.onNotice("No internet: reading with the voice installed on the phone.");
+        begin(i, i == current ? currentOffset : 0);
     }
 
     private void done(String id) {
@@ -306,12 +377,36 @@ public class Speaker {
         else am.abandonAudioFocus(focusListener);
     }
 
+    // A notification sound or a call takes focus only for a while: pause, keep our focus request,
+    // and resume from the same word when focus comes back. Another player taking focus for good stays paused.
     private final AudioManager.OnAudioFocusChangeListener focusListener = change -> {
-        if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+        if (change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+            main.post(() -> {
+                if (!playing) return;
+                stopInternal(true, true);
+                resumeOnFocus = true;
+                if (listener != null) listener.onState(false, current, currentOffset);
+            });
+        } else if (change == AudioManager.AUDIOFOCUS_GAIN) {
+            main.post(() -> {
+                if (!resumeOnFocus || playing) return;
+                resumeOnFocus = false;
+                begin(current, wordStart(current, currentOffset));
+                if (listener != null) listener.onState(true, current, currentOffset);
+            });
+        } else if (change == AudioManager.AUDIOFOCUS_LOSS) {
+            resumeOnFocus = false;
             pauseFromSystem();
         }
     };
+
+    private int wordStart(int i, int o) {
+        if (i < 0 || i >= sentences.size()) return 0;
+        String t = sentences.get(i);
+        o = Math.max(0, Math.min(o, t.length()));
+        while (o > 0 && !Character.isWhitespace(t.charAt(o - 1))) o--;
+        return o;
+    }
 
     // ---------- Helpers ----------
     public static String label(Voice v) {
@@ -327,6 +422,13 @@ public class Speaker {
         String s = l.getDisplayName() + " · " + code;
         if (v.isNetworkConnectionRequired()) s += " · online";
         return s;
+    }
+
+    public static List<Integer> toIntList(org.json.JSONArray a) {
+        List<Integer> out = new ArrayList<>();
+        if (a == null) return out;
+        for (int i = 0; i < a.length(); i++) out.add(a.optInt(i, (int) GAP_MS));
+        return out;
     }
 
     public static List<String> toList(org.json.JSONArray a) {

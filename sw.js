@@ -1,12 +1,22 @@
 // Service worker: makes the app installable and usable offline after the first visit.
-const CACHE = 'rtb-v7';
+const CACHE = 'rtb-v8';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './extract.js', './reader.js', './segment.js', './native.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
 ];
 
+// Bundled libraries (scripts/vendor.mjs). Best effort: a copy of the site without vendor/ uses the CDN.
+// The OCR engine and character maps are cached the first time they are used.
+const VENDOR = [
+  './vendor/pdfjs/pdf.min.mjs', './vendor/pdfjs/pdf.worker.min.mjs', './vendor/mammoth.browser.min.js',
+  './vendor/tesseract/tesseract.min.js', './vendor/tesseract/worker.min.js',
+];
+
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all([
+    c.addAll(SHELL),
+    ...VENDOR.map((u) => c.add(u).catch(() => {})),
+  ])).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

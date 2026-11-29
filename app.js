@@ -49,7 +49,7 @@ const saveDoc = (doc) => idb('readwrite', (s) => s.put(doc, 'current')).catch((e
 const loadDoc = () => idb('readonly', (s) => s.get('current')).catch(() => null);
 const clearDoc = () => idb('readwrite', (s) => s.delete('current')).catch(() => {});
 
-const settings = Object.assign({ lang: 'en', voiceURI: null, rate: 0.95, pitch: 1, volume: 1, sleep: 0, view: 'page', autoOpenFig: false, figPlace: 'printed', pageZoom: 1, textZoom: 1, figZoom: 1 }, lsGet(LS.settings, {}));
+const settings = Object.assign({ lang: 'en', voiceURI: null, rate: 0.95, pitch: 1, volume: 1, sleep: 0, view: 'page', autoOpenFig: false, figPlace: 'printed', sentencePause: 0.6, paraPause: 1.5, pageZoom: 1, textZoom: 1, figZoom: 1 }, lsGet(LS.settings, {}));
 const saveSettings = () => lsSet(LS.settings, settings);
 
 // ---------- State ----------
@@ -64,15 +64,100 @@ let sentenceFigs = [];   // sentence index -> labels of figures it mentions
 let sleepTimer = null;
 
 const reader = new (isNative ? NativeReader : Reader)({
-  onSentence: highlight,
+  onSentence: (i) => { measureSpeed(i); highlight(i); },
   onState: (playing) => {
+    if (!playing) lastStart = null;
     $('playIcon').toggleAttribute('hidden', playing);
     $('pauseIcon').toggleAttribute('hidden', !playing);
     $('playBtn').setAttribute('aria-label', playing ? 'Pause' : 'Play');
     if (playing) armSleepTimer(); else clearTimeout(sleepTimer);
   },
   onEnd: () => lsSet(LS.pos, 0),
+  onVoiceNotice: (text) => toast(text),
 });
+
+// Short note at the top of the screen (voice switched because the internet is down, and so on).
+let toastTimer = null;
+function toast(text, ms = 6000) {
+  const el = $('toast');
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+}
+
+// ---------- Pauses and 10-second skips ----------
+// Silence after each sentence: a short pause after a sentence, a longer one after a paragraph
+// or heading. Long sentences split into chunks (segment.js) only get a breath between chunks.
+function computeGaps(d) {
+  const sent = Math.round(settings.sentencePause * 1000);
+  const para = Math.round(settings.paraPause * 1000);
+  const ends = /[.!?…।]["'”’»)\]]*$/;
+  const gaps = d.sentences.map((t) => (ends.test(t) ? sent : Math.min(sent, 150)));
+  for (const b of d.blocks || []) if (b.type === 'p' && b.s.length) gaps[b.s[b.s.length - 1]] = Math.max(para, sent);
+  return gaps;
+}
+
+// The speech engines can't seek by time, so a skip is converted to characters using the
+// measured speaking speed (characters per second at 1x), refined while reading.
+let charsPerSec = 14;
+let lastStart = null; // { i, t, from }: when sentence i started playing, and from which character
+function measureSpeed(i) {
+  if (!reader.playing || !doc) { lastStart = null; return; }
+  if (lastStart?.i === i) return;
+  const now = performance.now();
+  if (lastStart && i === lastStart.i + 1) {
+    const chars = doc.sentences[lastStart.i].length - lastStart.from;
+    const secs = (now - lastStart.t - (reader.gaps[lastStart.i] ?? 0)) / 1000;
+    const cps = chars / secs / reader.rate;
+    if (chars >= 40 && secs > 1 && cps > 6 && cps < 40) charsPerSec = charsPerSec * 0.8 + cps * 0.2;
+  }
+  lastStart = { i, t: now, from: reader.offset || 0 };
+}
+
+function skipSeconds(sec) {
+  if (!doc?.sentences.length) return;
+  const S = doc.sentences;
+  const perSec = charsPerSec * reader.rate;
+  const gapChars = (k) => ((reader.gaps[k] ?? 0) / 1000) * perSec;
+  let i = reader.index;
+  let o = Math.min(reader.offset || 0, S[i].length);
+  // Voices that report no word positions: estimate how far into the sentence we are.
+  if (reader.playing && lastStart?.i === i && o <= lastStart.from) {
+    o = Math.min(S[i].length, lastStart.from + ((performance.now() - lastStart.t) / 1000) * perSec);
+  }
+  let need = Math.abs(sec) * perSec;
+  if (sec > 0) {
+    for (;;) {
+      const left = S[i].length - o;
+      if (need < left) { o += need; break; }
+      if (i >= S.length - 1) { o = 0; break; } // past the end: start of the last sentence
+      need -= left + gapChars(i);
+      i++; o = 0;
+      if (need <= 0) break;
+    }
+  } else {
+    for (;;) {
+      if (need <= o) { o -= need; break; }
+      if (i === 0) { o = 0; break; }
+      need -= o + gapChars(i - 1);
+      i--; o = S[i].length;
+      if (need <= 0) { i++; o = 0; break; }
+    }
+  }
+  o = Math.floor(o);
+  while (o > 0 && !/\s/.test(S[i][o - 1])) o--; // start of the word
+  if (o >= S[i].length - 1) o = 0;
+  lastStart = null;
+  reader.seekTo(i, o);
+  if (!reader.playing) scrollToSentence(i, 'smooth');
+}
+
+function applyPauses() {
+  $('sentPauseVal').textContent = Number(settings.sentencePause).toFixed(1) + ' s';
+  $('paraPauseVal').textContent = Number(settings.paraPause).toFixed(1) + ' s';
+  if (doc) reader.setGaps(computeGaps(doc));
+}
 
 // ---------- Rendering original pages ----------
 const pdfCache = new Map();
@@ -662,6 +747,7 @@ function showDoc(d, startAt) {
   buildPageView();
   $('seek').max = Math.max(0, d.sentences.length - 1);
   window.scrollTo({ top: 0 });
+  reader.setGaps(computeGaps(d));
   reader.load(d.sentences, startAt);
   applyView();
 }
@@ -857,6 +943,9 @@ function applySettingsUI() {
   $('sleepSelect').value = String(settings.sleep);
   $('autoFig').checked = !!settings.autoOpenFig;
   $('figPlace').value = settings.figPlace;
+  $('sentPause').value = settings.sentencePause;
+  $('paraPause').value = settings.paraPause;
+  applyPauses();
   $('volume').value = settings.volume;
   showVolume();
   reader.volume = settings.volume;
@@ -930,6 +1019,12 @@ function bind() {
   $('playBtn').addEventListener('click', () => reader.toggle());
   $('prevBtn').addEventListener('click', () => reader.prev());
   $('nextBtn').addEventListener('click', () => reader.next());
+  $('back10Btn').addEventListener('click', () => skipSeconds(-10));
+  $('fwd10Btn').addEventListener('click', () => skipSeconds(10));
+  $('sentPause').addEventListener('input', (e) => { settings.sentencePause = Number(e.target.value); applyPauses(); });
+  $('paraPause').addEventListener('input', (e) => { settings.paraPause = Number(e.target.value); applyPauses(); });
+  $('sentPause').addEventListener('change', saveSettings);
+  $('paraPause').addEventListener('change', saveSettings);
   $('seek').addEventListener('input', (e) => {
     reader.seek(Number(e.target.value));
     scrollToSentence(Number(e.target.value), 'auto');
@@ -1028,6 +1123,8 @@ function bind() {
     else if (e.code === 'Space') { e.preventDefault(); reader.toggle(); }
     else if (e.key === 'ArrowRight') reader.next();
     else if (e.key === 'ArrowLeft') reader.prev();
+    else if (e.key === 'j' || e.key === 'J') skipSeconds(-10);
+    else if (e.key === 'l' || e.key === 'L') skipSeconds(10);
   });
 
   let deferred = null;

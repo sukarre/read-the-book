@@ -4,12 +4,17 @@
 //   blocks     – text-view layout: paragraphs and figures, in reading order
 //   pages      – original pages (PDF pages or photos) for page view
 //   sources    – the original PDF files, kept so pages can be re-rendered
-// Everything runs locally in the browser; libraries load on demand from a CDN.
+// Everything runs locally in the browser. Libraries load on demand from vendor/ (scripts/vendor.mjs),
+// so the app works offline; a copy of the site without vendor/ falls back to the CDN.
 
 import { sentenceRanges } from './segment.js';
 
-const PDFJS_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build/';
-const TESSERACT_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
+const VENDOR = new URL('./vendor/', import.meta.url).href;
+const CDN = {
+  pdfjs: 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/',
+  tesseract: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/',
+  mammoth: 'https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js',
+};
 
 const SCANNED_PAGE_MIN_CHARS = 25;   // fewer extracted characters than this → treat the PDF page as a scan and OCR it
 const HEADER_BAND = 0.09;            // top/bottom fraction of a page where running headers, footers and page numbers live
@@ -21,19 +26,35 @@ const isCaptionText = (t) => /^(?:fig(?:ure)?|exhibit|chart)\.?\s*\d+(?:[.\-–]
 
 // ---------- Library loading ----------
 let pdfjsPromise = null;
+let pdfjsBase = null; // folder pdf.js came from (its fonts and character maps sit beside it)
 export function loadPdfjs() {
   if (!pdfjsPromise) {
-    pdfjsPromise = import(PDFJS_BASE + 'pdf.min.mjs').then((m) => {
-      m.GlobalWorkerOptions.workerSrc = PDFJS_BASE + 'pdf.worker.min.mjs';
+    const from = (base, build) => import(base + build + 'pdf.min.mjs').then((m) => {
+      m.GlobalWorkerOptions.workerSrc = base + build + 'pdf.worker.min.mjs';
+      pdfjsBase = base;
       return m;
     });
+    pdfjsPromise = from(VENDOR + 'pdfjs/', '')
+      .catch(() => from(CDN.pdfjs, 'build/'))
+      .catch((e) => { pdfjsPromise = null; throw new Error('The PDF reader could not be loaded. ' + e.message); });
   }
   return pdfjsPromise;
 }
 
+function pdfOptions(data) {
+  return { data, cMapUrl: pdfjsBase + 'cmaps/', cMapPacked: true, standardFontDataUrl: pdfjsBase + 'standard_fonts/' };
+}
+
 export async function openPdf(blob) {
   const pdfjs = await loadPdfjs();
-  return pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise;
+  return pdfjs.getDocument(pdfOptions(new Uint8Array(await blob.arrayBuffer()))).promise;
+}
+
+// Loads a classic script from vendor/, or from the CDN if this copy of the site has no vendor/.
+// Resolves with the base URL it came from.
+async function loadLib(localFile, cdnUrl) {
+  try { await loadScript(VENDOR + localFile); return VENDOR; }
+  catch { await loadScript(cdnUrl); return null; }
 }
 
 function loadScript(src) {
@@ -41,7 +62,7 @@ function loadScript(src) {
     const s = document.createElement('script');
     s.src = src;
     s.onload = resolve;
-    s.onerror = () => reject(new Error('Could not load ' + src + '. Check your internet connection.'));
+    s.onerror = () => { s.remove(); reject(new Error('Could not load ' + src + '. Check your internet connection.')); };
     document.head.appendChild(s);
   });
 }
@@ -51,11 +72,20 @@ let ocrWorker = null;
 let ocrLang = null;
 let ocrProgress = null;
 
+let tesseractLocal = false;
+
 async function getOcrWorker(lang) {
-  if (!window.Tesseract) await loadScript(TESSERACT_URL);
+  if (!window.Tesseract) tesseractLocal = !!(await loadLib('tesseract/tesseract.min.js', CDN.tesseract + 'tesseract.min.js'));
   if (ocrWorker && ocrLang === lang) return ocrWorker;
   if (ocrWorker) { await ocrWorker.terminate(); ocrWorker = null; }
-  ocrWorker = await window.Tesseract.createWorker(lang, 1, { logger: (m) => ocrProgress && ocrProgress(m) });
+  const opts = { logger: (m) => ocrProgress && ocrProgress(m) };
+  if (tesseractLocal) {
+    opts.workerPath = VENDOR + 'tesseract/worker.min.js';
+    opts.corePath = VENDOR + 'tesseract/core/';
+    // English is bundled. Other languages download once from the CDN; Tesseract keeps them for offline use.
+    if (lang === 'eng') opts.langPath = VENDOR + 'tesseract/lang/';
+  }
+  ocrWorker = await window.Tesseract.createWorker(lang, 1, opts);
   ocrLang = lang;
   return ocrWorker;
 }
@@ -476,7 +506,7 @@ function mergeBoxes(words) {
 // ---------- Per-format extraction ----------
 async function extractPdf(file, b, { lang, onStatus }) {
   const pdfjs = await loadPdfjs();
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const doc = await pdfjs.getDocument(pdfOptions(new Uint8Array(await file.arrayBuffer()))).promise;
   const src = b.sources.length;
   b.sources.push(file);
   let ocrCount = 0;
@@ -515,7 +545,10 @@ async function extractPdf(file, b, { lang, onStatus }) {
 }
 
 async function extractDocx(file, b) {
-  if (!window.mammoth) throw new Error('The Word reader did not load. Check your internet connection.');
+  if (!window.mammoth) {
+    try { await loadLib('mammoth.browser.min.js', CDN.mammoth); }
+    catch { throw new Error('The Word reader could not be loaded. Check your internet connection.'); }
+  }
   const { value: html } = await window.mammoth.convertToHtml({ arrayBuffer: await file.arrayBuffer() });
   const dom = new DOMParser().parseFromString(html, 'text/html');
   const walk = (el) => {
