@@ -21,6 +21,16 @@ export function voiceScore(v) {
 
 const shortName = (v) => v.name.replace(/^Microsoft /, '').replace(/ Online \(Natural\).*$/, '').replace(/ - .*$/, '');
 
+// Longest text spoken in one utterance; longer sentences are split at a pause in the text.
+const PIECE = 220;
+function pieceLength(t) {
+  if (t.length <= PIECE) return t.length;
+  const win = t.slice(0, PIECE);
+  let cut = Math.max(win.lastIndexOf(', '), win.lastIndexOf('; '), win.lastIndexOf(': '), win.lastIndexOf(' – '), win.lastIndexOf(' — '));
+  if (cut < PIECE * 0.4) cut = win.lastIndexOf(' ');
+  return cut <= 0 ? PIECE : cut + 1;
+}
+
 export function isNaturalVoice(v) { return voiceScore(v) >= 45; }
 
 export function getVoices() {
@@ -131,7 +141,11 @@ export class Reader {
   speakCurrent(gen, retry = 0) {
     const full = this.sentences[this.index];
     const base = Math.min(this.offset || 0, full.length);
-    const text = full.slice(base);
+    // Chrome stops an utterance after about 15 seconds, so a long sentence is spoken in pieces
+    // (cut at a comma or similar), one right after the other. The whole sentence stays highlighted.
+    const cut = pieceLength(full.slice(base));
+    const text = full.slice(base, base + cut);
+    const pieceEnd = base + cut;
     this.onSentence(this.index);
     const u = new SpeechSynthesisUtterance(text);
     const voice = this.activeVoice();
@@ -148,6 +162,13 @@ export class Reader {
     };
     u.onend = () => {
       if (gen !== this.gen) return;
+      if (pieceEnd < full.length) {
+        let o = pieceEnd;
+        while (o < full.length && /\s/.test(full[o])) o++;
+        this.offset = o;
+        this.speakCurrent(gen);
+        return;
+      }
       this.advance(gen);
     };
     u.onerror = (e) => {

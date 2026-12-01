@@ -1,6 +1,7 @@
 import { extractFiles, docFromText, openPdf } from './extract.js';
 import { Reader, getVoices, voiceScore, isNaturalVoice } from './reader.js';
 import { isNative, NativeReader, getNativeVoices, openVoiceSettings } from './native.js';
+import { joinSplitSentences } from './segment.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1173,7 +1174,17 @@ async function init() {
   initVoices();
 
   const saved = await loadDoc();
-  if (saved?.v === 2 && saved.sentences?.length) showDoc(saved, lsGet(LS.pos, 0));
+  if (saved?.v === 2 && saved.sentences?.length) {
+    let pos = lsGet(LS.pos, 0);
+    // Saved before sentences were kept whole: join the pieces once, keep the reading position.
+    if (saved.seg !== 2) {
+      const map = joinSplitSentences(saved);
+      pos = map[Math.min(pos, map.length - 1)] ?? 0;
+      lsSet(LS.pos, pos);
+      saveDoc(saved);
+    }
+    showDoc(saved, pos);
+  }
 
   if (!isNative && 'serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch((e) => console.warn('SW registration failed', e));

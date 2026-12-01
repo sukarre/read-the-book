@@ -697,7 +697,7 @@ function finish(b, title) {
   if (!b.sentences.length) {
     throw new Error('No readable text was found. For photos, make sure the page is well lit, in focus and fills the frame.');
   }
-  return { v: 2, title, lang: b.lang, sentences: b.sentences, boxes: b.boxes, blocks: b.blocks, pages: b.pages, sources: b.sources };
+  return { v: 2, seg: 2, title, lang: b.lang, sentences: b.sentences, boxes: b.boxes, blocks: b.blocks, pages: b.pages, sources: b.sources };
 }
 
 /**
