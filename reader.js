@@ -49,6 +49,7 @@ export class Reader {
     this.gen = 0;          // increments on every start/stop so stale callbacks are ignored
     this.current = null;   // keep a reference: Chrome can garbage-collect utterances mid-speech
     this.gaps = [];        // gaps[i]: milliseconds of silence after sentence i (sentence / paragraph pauses)
+    this.skip = [];        // skip[i]: not read aloud while reading on (figure captions)
     this.onSentence = onSentence;
     this.onState = onState;
     this.onEnd = onEnd;
@@ -186,11 +187,21 @@ export class Reader {
     }, 4000);
   }
 
+  // Next sentence to read after i, passing over skipped ones (sentences.length if none).
+  nextReadable(i) {
+    let k = i + 1;
+    while (k < this.sentences.length && this.skip[k]) k++;
+    return k;
+  }
+
   advance(gen) {
     this.offset = 0;
-    if (this.index < this.sentences.length - 1) {
-      const gap = this.gaps[this.index] ?? 120;
-      this.index++;
+    const next = this.nextReadable(this.index);
+    if (next < this.sentences.length) {
+      // Pause after this sentence; across a skipped caption, the longest pause on the way (a paragraph pause).
+      let gap = 0;
+      for (let k = this.index; k < next; k++) gap = Math.max(gap, this.gaps[k] ?? 120);
+      this.index = next;
       // Natural pause between sentences, longer at the end of a paragraph.
       setTimeout(() => { if (gen === this.gen) this.speakCurrent(gen); }, gap);
     } else {
@@ -238,10 +249,14 @@ export class Reader {
     else { this.index = i; this.offset = offset; this.onSentence(i); }
   }
 
-  setGaps(g) { this.gaps = g || []; }
+  setGaps(g, skip) { this.gaps = g || []; this.skip = skip || []; }
 
-  next() { this.seek(this.index + 1); }
-  prev() { this.seek(this.index - 1); }
+  next() { this.seek(this.nextReadable(this.index)); }
+  prev() {
+    let k = this.index - 1;
+    while (k > 0 && this.skip[k]) k--;
+    this.seek(k);
+  }
 
   // Settings changes take effect from the current sentence.
   setVoice(v) { this.voice = v; this.restartIfPlaying(); }

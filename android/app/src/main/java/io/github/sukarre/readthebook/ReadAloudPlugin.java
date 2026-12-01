@@ -55,13 +55,15 @@ public class ReadAloudPlugin extends Plugin implements Speaker.Listener {
     public void setText(PluginCall call) {
         List<String> list = Speaker.toList(call.getArray("sentences", new JSArray()));
         List<Integer> gaps = Speaker.toIntList(call.getArray("gaps", new JSArray()));
-        speaker.onMain(() -> { speaker.setText(list); speaker.setGaps(gaps); call.resolve(); });
+        List<Integer> skip = Speaker.toIntList(call.getArray("skip", new JSArray()));
+        speaker.onMain(() -> { speaker.setText(list); speaker.setGaps(gaps); speaker.setSkip(skip); call.resolve(); });
     }
 
     @PluginMethod
     public void setGaps(PluginCall call) {
         List<Integer> gaps = Speaker.toIntList(call.getArray("gaps", new JSArray()));
-        speaker.onMain(() -> { speaker.setGaps(gaps); call.resolve(); });
+        List<Integer> skip = Speaker.toIntList(call.getArray("skip", new JSArray()));
+        speaker.onMain(() -> { speaker.setGaps(gaps); speaker.setSkip(skip); call.resolve(); });
     }
 
     @PluginMethod

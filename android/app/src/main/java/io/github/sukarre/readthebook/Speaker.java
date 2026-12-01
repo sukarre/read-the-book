@@ -95,6 +95,11 @@ public class Speaker {
 
     public void setGaps(List<Integer> g) { gaps = g; }
 
+    /** Sentences not read aloud while reading on (figure captions); a pause takes their place. */
+    private java.util.Set<Integer> skip = new java.util.HashSet<>();
+    public void setSkip(List<Integer> s) { skip = new java.util.HashSet<>(s); }
+    private int lastQueued = -1;
+
     private long gapAfter(int i) {
         return (i >= 0 && i < gaps.size()) ? Math.max(0, gaps.get(i)) : GAP_MS;
     }
@@ -163,6 +168,7 @@ public class Speaker {
         startOffset = (offset > 0 && offset < s.length() - 1) ? offset : 0;
         current = startIndex; currentOffset = startOffset;
         nextToQueue = startIndex;
+        lastQueued = -1;
         playing = true;
         acquire();
         ReaderService.update(ctx, true, title);
@@ -218,13 +224,19 @@ public class Speaker {
     }
 
     private void enqueueNext() {
-        int i = nextToQueue++;
+        int i = nextToQueue;
+        if (i != startIndex) while (i < sentences.size() && skip.contains(i)) i++;
+        nextToQueue = i + 1;
+        if (i >= sentences.size()) return;
         String text = sentences.get(i);
         if (i == startIndex && startOffset > 0) text = text.substring(startOffset);
         if (i != startIndex) {
-            long gap = gapAfter(i - 1);
+            // Across a skipped caption: the longest pause on the way (a paragraph pause).
+            long gap = 0;
+            for (int k = Math.max(0, lastQueued); k < i; k++) gap = Math.max(gap, gapAfter(k));
             if (gap > 0) tts.playSilentUtterance(gap, TextToSpeech.QUEUE_ADD, "gap:" + gen + ":" + i);
         }
+        lastQueued = i;
         Bundle params = new Bundle();
         params.putFloat(TextToSpeech.Engine.KEY_PARAM_VOLUME, volume);
         tts.speak(text, TextToSpeech.QUEUE_ADD, params, gen + ":" + i);
@@ -333,7 +345,9 @@ public class Speaker {
     private void done(String id) {
         int i = indexOf(id);
         if (i < 0 || !playing) return;
-        if (i >= sentences.size() - 1) {
+        // Queue the next one first: if only skipped captions are left, nothing gets queued and this was the end.
+        if (nextToQueue < sentences.size()) enqueueNext();
+        if (i == lastQueued && nextToQueue >= sentences.size()) {
             playing = false;
             gen++;
             current = 0; currentOffset = 0;
@@ -342,7 +356,6 @@ public class Speaker {
             if (listener != null) listener.onEnd();
             return;
         }
-        if (nextToQueue < sentences.size()) enqueueNext();
     }
 
     // ---------- Wake lock and audio focus ----------

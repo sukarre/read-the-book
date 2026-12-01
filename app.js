@@ -49,7 +49,7 @@ const saveDoc = (doc) => idb('readwrite', (s) => s.put(doc, 'current')).catch((e
 const loadDoc = () => idb('readonly', (s) => s.get('current')).catch(() => null);
 const clearDoc = () => idb('readwrite', (s) => s.delete('current')).catch(() => {});
 
-const settings = Object.assign({ lang: 'en', voiceURI: null, rate: 0.95, pitch: 1, volume: 1, sleep: 0, view: 'page', autoOpenFig: false, figPlace: 'printed', sentencePause: 0.6, paraPause: 1.5, pageZoom: 1, textZoom: 1, figZoom: 1 }, lsGet(LS.settings, {}));
+const settings = Object.assign({ lang: 'en', voiceURI: null, rate: 0.95, pitch: 1, volume: 1, sleep: 0, view: 'page', autoOpenFig: false, figPlace: 'printed', readCaptions: false, sentencePause: 0.6, paraPause: 1.5, pageZoom: 1, textZoom: 1, figZoom: 1 }, lsGet(LS.settings, {}));
 const saveSettings = () => lsSet(LS.settings, settings);
 
 // ---------- State ----------
@@ -89,6 +89,15 @@ function toast(text, ms = 6000) {
 // ---------- Pauses and 10-second skips ----------
 // Silence after each sentence: a short pause after a sentence, a longer one after a paragraph
 // or heading. Long sentences split into chunks (segment.js) only get a breath between chunks.
+// Figure captions are not read aloud (the figure button and links open the figure); their
+// paragraph pause still marks the place. A setting turns caption reading back on.
+function computeSkip(d) {
+  const skip = new Array(d.sentences.length).fill(false);
+  if (settings.readCaptions) return skip;
+  for (const b of d.blocks || []) if (b.type === 'p' && b.tag === 'caption') for (const i of b.s) skip[i] = true;
+  return skip;
+}
+
 function computeGaps(d) {
   const sent = Math.round(settings.sentencePause * 1000);
   const para = Math.round(settings.paraPause * 1000);
@@ -120,6 +129,7 @@ function skipSeconds(sec) {
   const S = doc.sentences;
   const perSec = charsPerSec * reader.rate;
   const gapChars = (k) => ((reader.gaps[k] ?? 0) / 1000) * perSec;
+  const len = (k) => (reader.skip[k] ? 0 : S[k].length); // captions are not read, so take no time
   let i = reader.index;
   let o = Math.min(reader.offset || 0, S[i].length);
   // Voices that report no word positions: estimate how far into the sentence we are.
@@ -129,7 +139,7 @@ function skipSeconds(sec) {
   let need = Math.abs(sec) * perSec;
   if (sec > 0) {
     for (;;) {
-      const left = S[i].length - o;
+      const left = len(i) - o;
       if (need < left) { o += need; break; }
       if (i >= S.length - 1) { o = 0; break; } // past the end: start of the last sentence
       need -= left + gapChars(i);
@@ -141,9 +151,16 @@ function skipSeconds(sec) {
       if (need <= o) { o -= need; break; }
       if (i === 0) { o = 0; break; }
       need -= o + gapChars(i - 1);
-      i--; o = S[i].length;
+      i--; o = len(i);
       if (need <= 0) { i++; o = 0; break; }
     }
+  }
+  // Don't land on a caption: move on to the text after it (or before it, going back).
+  if (reader.skip[i]) {
+    let k = i;
+    while (k < S.length - 1 && reader.skip[k]) k++;
+    if (reader.skip[k] || sec < 0) { k = i; while (k > 0 && reader.skip[k]) k--; }
+    i = k; o = 0;
   }
   o = Math.floor(o);
   while (o > 0 && !/\s/.test(S[i][o - 1])) o--; // start of the word
@@ -156,7 +173,7 @@ function skipSeconds(sec) {
 function applyPauses() {
   $('sentPauseVal').textContent = Number(settings.sentencePause).toFixed(1) + ' s';
   $('paraPauseVal').textContent = Number(settings.paraPause).toFixed(1) + ' s';
-  if (doc) reader.setGaps(computeGaps(doc));
+  if (doc) reader.setGaps(computeGaps(doc), computeSkip(doc));
 }
 
 // ---------- Rendering original pages ----------
@@ -747,7 +764,7 @@ function showDoc(d, startAt) {
   buildPageView();
   $('seek').max = Math.max(0, d.sentences.length - 1);
   window.scrollTo({ top: 0 });
-  reader.setGaps(computeGaps(d));
+  reader.setGaps(computeGaps(d), computeSkip(d));
   reader.load(d.sentences, startAt);
   applyView();
 }
@@ -942,6 +959,7 @@ function applySettingsUI() {
   $('pitchVal').textContent = Number(settings.pitch).toFixed(2);
   $('sleepSelect').value = String(settings.sleep);
   $('autoFig').checked = !!settings.autoOpenFig;
+  $('readCaptions').checked = !!settings.readCaptions;
   $('figPlace').value = settings.figPlace;
   $('sentPause').value = settings.sentencePause;
   $('paraPause').value = settings.paraPause;
@@ -1090,6 +1108,7 @@ function bind() {
     settings.sleep = Number(e.target.value); saveSettings(); if (reader.playing) armSleepTimer();
   });
   $('autoFig').addEventListener('change', (e) => { settings.autoOpenFig = e.target.checked; saveSettings(); });
+  $('readCaptions').addEventListener('change', (e) => { settings.readCaptions = e.target.checked; saveSettings(); applyPauses(); });
   $('figChips').addEventListener('click', (e) => {
     const b = e.target.closest('.fig-chip');
     if (!b) return;

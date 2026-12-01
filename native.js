@@ -43,6 +43,7 @@ export class NativeReader {
     this.pitch = 1;
     this.volume = 1;
     this.gaps = [];
+    this.skip = [];
     this.onSentence = onSentence;
     this.onState = onState;
     this.onEnd = onEnd;
@@ -88,7 +89,7 @@ export class NativeReader {
     this.offset = 0;
     this.onSentence(this.index);
     const p = (await this.ready).api;
-    await p.setText({ sentences, gaps: this.gaps });
+    await p.setText({ sentences, gaps: this.gaps, skip: this.skipList() });
   }
 
   async play(from = this.index, offset = 0) {
@@ -139,13 +140,25 @@ export class NativeReader {
   }
 
   // Takes effect for sentences queued from now on (the engine holds a few ahead).
-  setGaps(g) {
+  setGaps(g, skip) {
     this.gaps = g || [];
-    this.ready.then((b) => b.api.setGaps({ gaps: this.gaps })).catch(() => {});
+    this.skip = skip || [];
+    this.ready.then((b) => b.api.setGaps({ gaps: this.gaps, skip: this.skipList() })).catch(() => {});
   }
 
-  next() { this.seek(this.index + 1); }
-  prev() { this.seek(this.index - 1); }
+  // Indexes of the sentences not read aloud (figure captions).
+  skipList() { return this.skip.flatMap((s, i) => (s ? [i] : [])); }
+
+  next() {
+    let k = this.index + 1;
+    while (k < this.sentences.length - 1 && this.skip[k]) k++;
+    this.seek(k);
+  }
+  prev() {
+    let k = this.index - 1;
+    while (k > 0 && this.skip[k]) k--;
+    this.seek(k);
+  }
 
   setVoice(v) { this.voice = v; this.restartIfPlaying(); }
   setRate(r) { this.rate = r; this.restartIfPlaying(); }
