@@ -920,7 +920,7 @@ function showCurrentPage(i) {
 }
 
 /** Height of the sticky search bar, so jumps don't land underneath it. */
-const toolsH = () => $('docTools').offsetHeight || 0;
+const toolsH = () => ($('docTools').closest('.player') ? 0 : $('docTools').offsetHeight || 0);
 
 /** Scroll so `target` (an element or a Range) sits a little above the middle of the free space. */
 function scrollToTarget(target, behavior = 'smooth') {
@@ -1089,7 +1089,48 @@ function clearSearch() {
   runSearch();
 }
 
+// Phones: move the page box and search into the controls at the bottom (thumb reach); back to
+// the top of the document on wider screens.
+const phone = window.matchMedia('(max-width: 600px)');
+function placeTools() {
+  const tools = $('docTools');
+  if (phone.matches) {
+    if (!tools.closest('.player')) $('player').insertBefore(tools, $('player').querySelector('.seek-row'));
+  } else if (!tools.closest('#docSection')) {
+    $('docSection').insertBefore(tools, $('docText'));
+  }
+}
+
+/** While typing in the controls on a phone, keep them right above the on-screen keyboard. */
+function bindTyping() {
+  const tools = $('docTools');
+  const vv = window.visualViewport;
+  const lift = () => {
+    // Where the browser doesn't shrink the page for the keyboard, raise the controls by hand.
+    const kb = vv && document.body.classList.contains('typing') ? Math.round(window.innerHeight - vv.height - vv.offsetTop) : 0;
+    $('player').style.bottom = kb > 60 ? kb + 'px' : '';
+  };
+  tools.addEventListener('focusin', (e) => {
+    if (!e.target.matches('input') || !tools.closest('.player')) return;
+    document.body.classList.add('typing');
+    lift();
+  });
+  tools.addEventListener('focusout', () => {
+    // Moving between the two boxes keeps the typing layout.
+    setTimeout(() => {
+      if (tools.contains(document.activeElement) && document.activeElement.matches('input')) return;
+      document.body.classList.remove('typing');
+      lift();
+    }, 0);
+  });
+  vv?.addEventListener('resize', lift);
+  vv?.addEventListener('scroll', lift);
+}
+
 function bindFind() {
+  placeTools();
+  phone.addEventListener('change', placeTools);
+  bindTyping();
   let t = 0;
   $('findInput').addEventListener('input', () => { clearTimeout(t); t = setTimeout(runSearch, 180); });
   $('findForm').addEventListener('submit', (e) => {

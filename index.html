@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
   <title>Read the Book</title>
   <meta name="description" content="Open a PDF, Word file, photo or scan and have it read aloud in a calm, natural voice." />
   <meta name="theme-color" content="#1f2a33" />
@@ -73,7 +73,6 @@
       </div>
       <article id="docText" class="doc-text" aria-live="off"></article>
       <div id="pageView" class="page-view" hidden></div>
-      <div id="docZoom" class="zoom-pill doc-zoom" role="group" aria-label="Zoom"><button type="button" class="z-out" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 11h14v2H5z"/></svg></button><button type="button" class="z-val" aria-label="Reset zoom" title="Reset zoom">100%</button><button type="button" class="z-in" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button></div>
     </section>
   </main>
 
@@ -95,6 +94,7 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <footer id="player" class="player" hidden>
     <div id="figChips" class="fig-chips" hidden aria-label="Figures mentioned here"></div>
+    <div id="docZoom" class="zoom-pill doc-zoom" role="group" aria-label="Zoom"><button type="button" class="z-out" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 11h14v2H5z"/></svg></button><button type="button" class="z-val" aria-label="Reset zoom" title="Reset zoom">100%</button><button type="button" class="z-in" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button></div>
     <div class="seek-row">
       <input id="seek" type="range" min="0" max="0" value="0" aria-label="Position" />
       <span id="posLabel" class="pos">0 / 0</span>
