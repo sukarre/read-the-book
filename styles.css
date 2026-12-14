@@ -382,3 +382,53 @@ button.icon.skip svg text { font: 700 7px system-ui, sans-serif; fill: currentCo
   font: .9rem system-ui, sans-serif; text-align: center;
 }
 .toast[hidden] { display: none; }
+
+/* ---------- Go to page and search (stays at the top while scrolling) ---------- */
+.doc-tools {
+  position: sticky; top: 0; z-index: 12; display: flex; gap: 8px; align-items: center;
+  padding: 8px 0; margin-bottom: 8px; background: var(--bg);
+  font: .9rem system-ui, sans-serif;
+}
+body.page-wide .doc-tools { max-width: 820px; margin-left: auto; margin-right: auto; }
+.doc-tools .tool {
+  display: flex; align-items: center; gap: 6px; margin: 0; height: 38px; padding: 0 4px 0 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+}
+.doc-tools .tool:focus-within { border-color: var(--accent); }
+.doc-tools input {
+  border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; min-width: 0; padding: 0; height: 100%;
+}
+.doc-tools .goto { flex: none; padding-right: 10px; }
+.doc-tools .goto label { color: var(--muted); }
+.doc-tools #gotoPage { width: 3.4em; text-align: center; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--line); height: 24px; }
+.doc-tools .find { flex: 1; min-width: 0; }
+.doc-tools #findInput { flex: 1; }
+.doc-tools .find-icon { width: 18px; height: 18px; fill: var(--muted); flex: none; }
+.tool-muted { color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.find-count { font-size: .8rem; }
+.find-count.none { color: #b4473a; }
+.tool-btn {
+  width: 30px; height: 30px; flex: none; border: 0; border-radius: 8px; background: transparent; color: var(--ink);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+}
+.tool-btn svg { width: 22px; height: 22px; fill: currentColor; }
+.tool-btn:hover:not(:disabled) { background: var(--line); }
+.tool-btn:disabled { opacity: .3; cursor: default; }
+.doc-tools input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
+@media (max-width: 600px) {
+  .doc-tools { gap: 6px; }
+  .doc-tools .goto label { display: none; }
+  .doc-tools .tool { padding-left: 8px; }
+  .doc-tools .goto { padding-right: 8px; }
+}
+
+/* Search matches: the words in text view, the sentence's lines in page view */
+::highlight(find) { background-color: rgba(255, 170, 0, .35); color: inherit; }
+::highlight(find-cur) { background-color: #ff9d00; color: #1a1a1a; }
+.doc-text .s.found { outline: 2px solid #ff9d00; outline-offset: 1px; } /* browsers without ::highlight */
+.page .find-hl {
+  position: absolute; z-index: 1; pointer-events: none; border-radius: 3px;
+  box-shadow: 0 0 0 2px #ff9d00; background: rgba(255, 157, 0, .18);
+}
+.page-flash { animation: page-flash 1.2s ease-out; }
+@keyframes page-flash { from { box-shadow: 0 0 0 4px var(--accent); } to { box-shadow: var(--shadow); } }

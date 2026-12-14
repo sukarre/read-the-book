@@ -57,6 +57,20 @@
       <div class="doc-head">
         <h2 id="docTitle"></h2>
       </div>
+      <div id="docTools" class="doc-tools">
+        <form id="gotoForm" class="tool goto" title="Go to page (Ctrl+G)">
+          <label for="gotoPage">Page</label>
+          <input id="gotoPage" type="text" inputmode="numeric" enterkeyhint="go" autocomplete="off" aria-label="Go to page" />
+          <span id="pageTotal" class="tool-muted"></span>
+        </form>
+        <form id="findForm" class="tool find" role="search" title="Search the text (Ctrl+F)">
+          <svg class="find-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+          <input id="findInput" type="search" placeholder="Search text" enterkeyhint="search" autocomplete="off" spellcheck="false" aria-label="Search the text" />
+          <span id="findCount" class="tool-muted find-count" aria-live="polite"></span>
+          <button id="findPrev" type="button" class="tool-btn" aria-label="Previous match" title="Previous match (Shift+Enter)" disabled><svg viewBox="0 0 24 24"><path d="M7.4 15.4 12 10.8l4.6 4.6L18 14l-6-6-6 6z"/></svg></button>
+          <button id="findNext" type="button" class="tool-btn" aria-label="Next match" title="Next match (Enter)" disabled><svg viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></svg></button>
+        </form>
+      </div>
       <article id="docText" class="doc-text" aria-live="off"></article>
       <div id="pageView" class="page-view" hidden></div>
       <div id="docZoom" class="zoom-pill doc-zoom" role="group" aria-label="Zoom"><button type="button" class="z-out" aria-label="Zoom out" title="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 11h14v2H5z"/></svg></button><button type="button" class="z-val" aria-label="Reset zoom" title="Reset zoom">100%</button><button type="button" class="z-in" aria-label="Zoom in" title="Zoom in"><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg></button></div>

@@ -429,12 +429,14 @@ function buildTextView() {
     });
   }
   let lastPage = null;
+  pageMarks = [];
   for (const block of order) {
     if (block.type === 'p' && block.page !== undefined && block.page !== lastPage && doc.pages.length > 1) {
       const mark = document.createElement('div');
       mark.className = 'page-mark';
       mark.textContent = doc.pages[block.page].label.startsWith('photo') ? doc.pages[block.page].label : 'page ' + doc.pages[block.page].label;
       container.appendChild(mark);
+      pageMarks[block.page] ??= mark;
       lastPage = block.page;
     }
     if (block.type === 'p') {
@@ -761,8 +763,11 @@ function showDoc(d, startAt) {
   lastIdx = -1;
   hlEls = [];
   chipKey = null;
+  indexPages(d);
   buildTextView();
   buildPageView();
+  showPageTools();
+  clearSearch();
   $('seek').max = Math.max(0, d.sentences.length - 1);
   window.scrollTo({ top: 0 });
   reader.setGaps(computeGaps(d), computeSkip(d));
@@ -783,6 +788,7 @@ function closeDoc() {
   $('openPanel').hidden = false;
   $('docText').textContent = '';
   $('pageView').textContent = '';
+  clearSearch();
   document.title = 'Read the Book';
 }
 
@@ -852,6 +858,7 @@ function highlight(i) {
   $('seek').value = i;
   $('posLabel').textContent = `${i + 1} / ${doc.sentences.length}`;
   lsSet(LS.pos, i);
+  showCurrentPage(i);
   updateFigChips(i);
   if (reader.playing) {
     scrollToSentence(i, 'smooth');
@@ -887,6 +894,252 @@ function scrollToSentence(i, behavior, force) {
     const y = window.scrollY + r.top - (window.innerHeight - playerH) / 2.5;
     window.scrollTo({ top: Math.max(0, y), behavior });
   }
+}
+
+// ---------- Go to page and search ----------
+let sentencePage = []; // sentence index -> page index (none for text without pages)
+let pageMarks = [];    // page index -> its "page N" marker in text view
+
+function indexPages(d) {
+  sentencePage = new Array(d.sentences.length);
+  for (const b of d.blocks || []) if (b.type === 'p' && b.page !== undefined) for (const i of b.s) sentencePage[i] = b.page;
+  d.boxes?.forEach((bx, i) => { if (sentencePage[i] === undefined && bx?.[0]) sentencePage[i] = bx[0].p; });
+}
+
+function showPageTools() {
+  const n = doc?.pages?.length || 0;
+  $('gotoForm').hidden = n < 2;
+  $('pageTotal').textContent = '/ ' + n;
+  $('gotoPage').value = '';
+}
+
+/** The page box follows the reading position (unless someone is typing in it). */
+function showCurrentPage(i) {
+  const p = sentencePage[i];
+  if (p !== undefined && document.activeElement !== $('gotoPage')) $('gotoPage').value = p + 1;
+}
+
+/** Height of the sticky search bar, so jumps don't land underneath it. */
+const toolsH = () => $('docTools').offsetHeight || 0;
+
+/** Scroll so `target` (an element or a Range) sits a little above the middle of the free space. */
+function scrollToTarget(target, behavior = 'smooth') {
+  const r = target.getBoundingClientRect();
+  if (!r.height && !r.width) return;
+  const pv = $('pageView');
+  if (activeView() === 'page' && pv.scrollWidth > pv.clientWidth + 1) {
+    const pr = pv.getBoundingClientRect();
+    if (r.left < pr.left || r.right > pr.right) pv.scrollTo({ left: pv.scrollLeft + r.left - pr.left - 16, behavior });
+  }
+  const top = toolsH();
+  const free = window.innerHeight - ($('player').offsetHeight || 0) - top;
+  window.scrollTo({ top: Math.max(0, window.scrollY + r.top - top - free / 3), behavior });
+}
+
+function goToPage(n) {
+  const total = doc?.pages?.length || 0;
+  if (!total || !Number.isFinite(n)) return;
+  const pi = Math.min(total, Math.max(1, Math.round(n))) - 1;
+  $('gotoPage').value = pi + 1;
+  // Reading continues from the first sentence on that page (or on the next page with text).
+  let i = sentencePage.findIndex((p) => p !== undefined && p >= pi);
+  if (i < 0) i = doc.sentences.length - 1;
+  if (i >= 0 && sentencePage[i] !== undefined) reader.seek(i);
+  // Show the top of the page itself (the sentence may start lower down).
+  requestAnimationFrame(() => {
+    const el = activeView() === 'page' ? pageEls[pi] : (pageMarks[pi] || spans[i]);
+    if (!el) return;
+    window.scrollTo({ top: Math.max(0, window.scrollY + el.getBoundingClientRect().top - toolsH() - 10) });
+    if (activeView() === 'page') {
+      el.classList.remove('page-flash');
+      void el.offsetWidth;
+      el.classList.add('page-flash');
+    }
+  });
+}
+
+let matches = [];     // { i: sentence, start, end } in reading order
+let matchAt = -1;     // the current match
+let matchShown = false; // false: the current match is only previewed (reading position not moved yet)
+let findMarks = [];   // page-view boxes around the current match's sentence
+let foundSpan = null; // fallback marking for browsers without ::highlight
+const hasHL = typeof CSS !== 'undefined' && !!CSS.highlights && typeof Highlight === 'function';
+const MAX_MATCHES = 5000;
+
+/** Range for characters start..end of a text-view sentence (which may contain figure links). */
+function textRange(span, start, end) {
+  const w = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+  const r = document.createRange();
+  let pos = 0;
+  let started = false;
+  for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const len = n.data.length;
+    if (!started && start < pos + len) { r.setStart(n, start - pos); started = true; }
+    if (started && end <= pos + len) { r.setEnd(n, end - pos); return r; }
+    pos += len;
+  }
+  return null;
+}
+
+function runSearch() {
+  const q = $('findInput').value.replace(/\s+/g, ' ').trim().toLocaleLowerCase();
+  matches = [];
+  matchAt = -1;
+  matchShown = false;
+  if (q && doc) {
+    for (let i = 0; i < doc.sentences.length && matches.length < MAX_MATCHES; i++) {
+      const hay = doc.sentences[i].replace(/\s/g, ' ').toLocaleLowerCase();
+      for (let k = hay.indexOf(q); k >= 0 && matches.length < MAX_MATCHES; k = hay.indexOf(q, k + q.length)) {
+        matches.push({ i, start: k, end: k + q.length });
+      }
+    }
+  }
+  paintMatches();
+  if (matches.length) {
+    // Start from the first match at or after where the reader is.
+    const at = matches.findIndex((m) => m.i >= reader.index);
+    matchAt = at < 0 ? 0 : at;
+    paintCurrent();
+    // While reading aloud, don't pull the page away from the narration until asked (Enter).
+    if (!reader.playing) scrollToMatch();
+  } else {
+    paintCurrent();
+  }
+  updateFindCount();
+}
+
+function updateFindCount() {
+  const q = $('findInput').value.trim();
+  const el = $('findCount');
+  el.classList.toggle('none', !!q && !matches.length);
+  el.textContent = !q ? '' : !matches.length ? 'No matches'
+    : `${matchAt + 1} / ${matches.length}${matches.length >= MAX_MATCHES ? '+' : ''}`;
+  $('findPrev').disabled = $('findNext').disabled = matches.length === 0;
+}
+
+/** Mark every match in text view (ranges are cheap; capped so huge books stay quick). */
+function paintMatches() {
+  if (!hasHL) return;
+  CSS.highlights.delete('find');
+  if (!matches.length) return;
+  const h = new Highlight();
+  for (const m of matches.slice(0, 2000)) {
+    const r = spans[m.i] && textRange(spans[m.i], m.start, m.end);
+    if (r) h.add(r);
+  }
+  CSS.highlights.set('find', h);
+}
+
+function paintCurrent() {
+  for (const el of findMarks) el.remove();
+  findMarks = [];
+  foundSpan?.classList.remove('found');
+  foundSpan = null;
+  if (hasHL) CSS.highlights.delete('find-cur');
+  const m = matches[matchAt];
+  if (!m) return;
+  const span = spans[m.i];
+  const r = span && textRange(span, m.start, m.end);
+  if (hasHL && r) CSS.highlights.set('find-cur', new Highlight(r));
+  else if (span) { span.classList.add('found'); foundSpan = span; }
+  // Page view only knows where whole lines are, so outline the lines of the sentence.
+  for (const g of doc.boxes?.[m.i] || []) {
+    const pageEl = pageEls[g.p];
+    if (!pageEl) continue;
+    for (const [x, y, w, h] of g.r) {
+      const el = document.createElement('div');
+      el.className = 'find-hl';
+      el.style.left = (x - 0.006) * 100 + '%';
+      el.style.top = (y - 0.004) * 100 + '%';
+      el.style.width = (w + 0.012) * 100 + '%';
+      el.style.height = (h + 0.008) * 100 + '%';
+      pageEl.appendChild(el);
+      findMarks.push(el);
+    }
+  }
+}
+
+function scrollToMatch() {
+  const m = matches[matchAt];
+  if (!m) return;
+  let target;
+  if (activeView() === 'page') {
+    target = findMarks[0] || pageEls[sentencePage[m.i]];
+  } else {
+    target = (spans[m.i] && textRange(spans[m.i], m.start, m.end)) || spans[m.i];
+  }
+  if (target) scrollToTarget(target);
+}
+
+/** Go to match k (wrapping around); reading continues from its sentence. */
+function gotoMatch(k) {
+  if (!matches.length) return;
+  matchAt = (k + matches.length) % matches.length;
+  matchShown = true;
+  paintCurrent();
+  updateFindCount();
+  reader.seek(matches[matchAt].i);
+  requestAnimationFrame(scrollToMatch);
+}
+function findNext() { gotoMatch(matchShown ? matchAt + 1 : matchAt); }
+function findPrev() { gotoMatch(matchAt - 1); }
+
+function clearSearch() {
+  $('findInput').value = '';
+  runSearch();
+}
+
+function bindFind() {
+  let t = 0;
+  $('findInput').addEventListener('input', () => { clearTimeout(t); t = setTimeout(runSearch, 180); });
+  $('findForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    clearTimeout(t);
+    if (matchAt < 0) runSearch();
+    findNext();
+  });
+  $('findInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      clearTimeout(t);
+      if (matchAt < 0) runSearch();
+      if (e.shiftKey) findPrev(); else findNext();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      clearSearch();
+      e.target.blur();
+    }
+  });
+  $('findNext').addEventListener('click', findNext);
+  $('findPrev').addEventListener('click', findPrev);
+
+  $('gotoForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const n = parseInt($('gotoPage').value, 10);
+    if (Number.isFinite(n)) goToPage(n);
+    $('gotoPage').blur();
+  });
+  $('gotoPage').addEventListener('focus', (e) => e.target.select());
+  $('gotoPage').addEventListener('blur', () => { if (lastIdx >= 0) showCurrentPage(lastIdx); });
+  $('gotoPage').addEventListener('keydown', (e) => { if (e.key === 'Escape') e.target.blur(); });
+
+  // Ctrl+F searches this document (the browser's own find can't see inside page images),
+  // Ctrl+G goes to a page, F3 / Shift+F3 step through matches.
+  document.addEventListener('keydown', (e) => {
+    if (!doc) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      $('findInput').focus();
+      $('findInput').select();
+    } else if (mod && e.key.toLowerCase() === 'g' && !$('gotoForm').hidden) {
+      e.preventDefault();
+      $('gotoPage').focus();
+    } else if (e.key === 'F3') {
+      e.preventDefault();
+      if (e.shiftKey) findPrev(); else findNext();
+    }
+  });
 }
 
 // ---------- Voices ----------
@@ -1120,6 +1373,8 @@ function bind() {
     settings.figPlace = e.target.value; saveSettings();
     if (!doc) return;
     buildTextView();
+    paintMatches();
+    paintCurrent();
     const i = lastIdx; lastIdx = -1;
     if (i >= 0) highlight(i);
     if (activeView() === 'text') scrollToSentence(Math.max(0, i), 'auto', true);
@@ -1171,6 +1426,7 @@ async function init() {
   bind();
   bindZoom();
   bindDragScroll();
+  bindFind();
   initVoices();
 
   const saved = await loadDoc();
