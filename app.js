@@ -1286,6 +1286,13 @@ function showVolume() {
   $('muteBtn').setAttribute('aria-label', v === 0 ? 'Unmute' : 'Mute');
 }
 
+const popupsOpen = () => !$('settings').hidden || $('volumeRow').classList.contains('open') || $('speedRow').classList.contains('open');
+function closePopups() {
+  $('settings').hidden = true;
+  $('volumeRow').classList.remove('open');
+  $('speedRow').classList.remove('open');
+}
+
 function armSleepTimer() {
   clearTimeout(sleepTimer);
   if (settings.sleep > 0) sleepTimer = setTimeout(() => reader.pause(), settings.sleep * 60000);
@@ -1343,12 +1350,22 @@ function bind() {
     scrollToSentence(Number(e.target.value), 'auto');
   });
   $('settingsBtn').addEventListener('click', () => { $('settings').hidden = !$('settings').hidden; });
-  // Tapping the page closes the settings, so they never get in the way of reading.
-  $('docSection').addEventListener('pointerdown', () => {
-    $('settings').hidden = true;
-    $('volumeRow').classList.remove('open');
-    $('speedRow').classList.remove('open');
-  });
+  // Tapping anywhere outside the controls closes the settings (and the speed / volume pop-ups).
+  // That tap only closes them: it doesn't also start reading from the sentence or open a figure.
+  let swallowClick = false;
+  document.addEventListener('pointerdown', (e) => {
+    swallowClick = false;
+    if (!popupsOpen() || e.target.closest('#player')) return;
+    closePopups();
+    swallowClick = true;
+    setTimeout(() => { swallowClick = false; }, 1000); // a scroll gesture sends no click
+  }, true);
+  document.addEventListener('click', (e) => {
+    if (!swallowClick) return;
+    swallowClick = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
   $('speedBtn').addEventListener('click', () => {
     $('volumeRow').classList.remove('open');
     $('speedRow').classList.toggle('open');
@@ -1435,7 +1452,8 @@ function bind() {
 
   document.addEventListener('keydown', (e) => {
     if (!doc || e.target.closest('input, textarea, select')) return;
-    if (e.key === 'Escape' && panelFig) closeFigure();
+    if (e.key === 'Escape' && popupsOpen()) closePopups();
+    else if (e.key === 'Escape' && panelFig) closeFigure();
     else if (e.code === 'Space') { e.preventDefault(); reader.toggle(); }
     else if (e.key === 'ArrowRight') reader.next();
     else if (e.key === 'ArrowLeft') reader.prev();
