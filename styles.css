@@ -440,3 +440,78 @@ body.page-wide .doc-tools { max-width: 820px; margin-left: auto; margin-right: a
 /* While typing there, only the search row stays (just above the keyboard). */
 body.typing .player :is(.seek-row, .controls, .settings, .fig-chips, .doc-zoom) { display: none; }
 body.typing .player .doc-tools { margin-bottom: 0; }
+
+/* ---------- Notes ---------- */
+.notes-btn { position: relative; }
+.notes-btn.on { background: var(--line); }
+.notes-badge {
+  position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+  background: #d9a520; color: #1a1a1a; font: 700 .62rem/16px system-ui, sans-serif; text-align: center; pointer-events: none;
+}
+.notes-panel {
+  max-width: 860px; margin: 10px auto 0; border-top: 1px solid var(--line); padding-top: 10px;
+  max-height: 45vh; overflow-y: auto; overscroll-behavior: contain; font: .9rem system-ui, sans-serif;
+}
+.notes-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.notes-head strong { margin-right: auto; }
+.notes-show { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.notes-show input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.note-editor { margin-top: 10px; }
+.note-quote { color: var(--muted); font-style: italic; margin-bottom: 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.note-editor textarea {
+  width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg);
+  color: var(--ink); font: inherit; resize: vertical; min-height: 70px;
+}
+.note-editor textarea:focus { outline: none; border-color: var(--accent); }
+.note-editor .row { margin-top: 8px; }
+.note-danger { margin-left: auto; color: #b4473a; }
+.notes-empty { margin-top: 10px; }
+.notes-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.notes-list li { display: flex; align-items: flex-start; gap: 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.notes-list li.editing { border-color: var(--accent); }
+.note-go {
+  flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left; border: 0; background: transparent; color: var(--ink);
+  font: inherit; padding: 8px 10px; cursor: pointer; border-radius: 10px;
+}
+.note-go:hover { background: color-mix(in srgb, var(--line) 50%, transparent); }
+.note-where { font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.note-go .note-q { color: var(--muted); font-style: italic; font-size: .82rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.note-go .note-t { white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes-list .tool-btn { margin: 6px 6px 0 0; }
+
+/* Notes shown in the document */
+.doc-text .s.has-note { text-decoration: underline dotted #d9a520; text-decoration-thickness: 2px; text-underline-offset: 4px; }
+.note-card {
+  display: flex; gap: 8px; align-items: flex-start; margin: -0.3em 0 1.1em; padding: 8px 12px; border-radius: 8px;
+  border-left: 3px solid #d9a520; background: color-mix(in srgb, #f2c94c 16%, var(--panel));
+  font: .88em/1.5 system-ui, sans-serif; color: var(--ink); cursor: pointer; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.note-card svg { width: 16px; height: 16px; flex: none; margin-top: 3px; fill: #c8961a; }
+.page .note-pin {
+  position: absolute; z-index: 3; width: 24px; height: 24px; margin: -4px 0 0 -30px; border-radius: 50%;
+  background: #f2c94c; box-shadow: 0 1px 4px rgba(0,0,0,.35); display: grid; place-items: center; cursor: pointer;
+}
+.page .note-pin svg { width: 14px; height: 14px; fill: #4a3a08; }
+
+/* Phones: while writing a note, only the notes panel stays above the keyboard. */
+body.typing-note .player .doc-tools { display: none; }
+body.typing-note .notes-panel { max-height: 38vh; margin-top: 0; border-top: 0; padding-top: 0; }
+body.typing-note .notes-head, body.typing-note .notes-list, body.typing-note .notes-empty { display: none; }
+
+/* Phones: the Notes button sits in the search row */
+.doc-tools .notes-btn {
+  width: 36px; height: 36px; flex: none; border-radius: 10px; border: 1px solid var(--line); background: var(--bg);
+}
+.doc-tools .notes-btn svg { width: 20px; height: 20px; }
+.doc-tools .notes-btn.on { border-color: var(--accent); color: var(--accent); }
+/* Narrow phones (360-400 px): every control fits on one row */
+@media (max-width: 400px) {
+  .player { padding-left: 4px; padding-right: 4px; }
+  .controls { gap: 0; }
+  .ctl-left button.icon.small { width: 32px; height: 32px; }
+  .ctl-center button.icon:not(.play) { width: 32px; height: 32px; }
+  .ctl-center button.icon:not(.play) svg { width: 20px; height: 20px; }
+  .ctl-center button.icon.play { width: 48px; height: 48px; }
+  .speed-pill { min-width: 36px; padding: 0 3px; }
+  .volume-row button.icon.small { width: 30px; height: 30px; }
+}

@@ -7,6 +7,8 @@ Open a PDF, Word file, text file, photo or scan, and have it read aloud in a cal
 - **Figure links**: "Figure 3.1" in the text is a link; clicking it opens the figure beside the text (a bottom sheet on phones), with a button to jump to its page.
 - Reads only the prose: running headers, page numbers, chart labels, axis numbers and image credits are skipped; sentences that continue across pages or around figures are joined.
 - Remembers the document and where you stopped.
+- **Go to page and search**: jump to a page number, or search the text (Ctrl+F); works in page view too.
+- **Notes**: attach a note to any sentence (the one being read, or text you select). Notes are saved on the device, come back whenever the same file is opened again, and can be shown in the document or hidden. They are not synced between devices.
 
 One codebase runs on Windows/Mac (browser or installed app) and Android (installed from Chrome).
 

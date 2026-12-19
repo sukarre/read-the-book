@@ -50,7 +50,7 @@ const saveDoc = (doc) => idb('readwrite', (s) => s.put(doc, 'current')).catch((e
 const loadDoc = () => idb('readonly', (s) => s.get('current')).catch(() => null);
 const clearDoc = () => idb('readwrite', (s) => s.delete('current')).catch(() => {});
 
-const settings = Object.assign({ lang: 'en', voiceURI: null, rate: 0.95, pitch: 1, volume: 1, sleep: 0, view: 'page', autoOpenFig: false, figPlace: 'printed', readCaptions: false, sentencePause: 0.6, paraPause: 1.5, pageZoom: 1, textZoom: 1, figZoom: 1 }, lsGet(LS.settings, {}));
+const settings = Object.assign({ lang: 'en', voiceURI: null, rate: 0.95, pitch: 1, volume: 1, sleep: 0, view: 'page', autoOpenFig: false, figPlace: 'printed', readCaptions: false, sentencePause: 0.6, paraPause: 1.5, pageZoom: 1, textZoom: 1, figZoom: 1, showNotes: true }, lsGet(LS.settings, {}));
 const saveSettings = () => lsSet(LS.settings, settings);
 
 // ---------- State ----------
@@ -768,6 +768,12 @@ function showDoc(d, startAt) {
   buildPageView();
   showPageTools();
   clearSearch();
+  editing = null;
+  $('noteEditor').hidden = true;
+  notes = [];
+  notesKey = null;
+  renderNotes();
+  loadNotes(d);
   $('seek').max = Math.max(0, d.sentences.length - 1);
   window.scrollTo({ top: 0 });
   reader.setGaps(computeGaps(d), computeSkip(d));
@@ -789,6 +795,10 @@ function closeDoc() {
   $('docText').textContent = '';
   $('pageView').textContent = '';
   clearSearch();
+  showNotesPanel(false);
+  notes = [];
+  notesKey = null;
+  renderNotes();
   document.title = 'Read the Book';
 }
 
@@ -1094,6 +1104,9 @@ function clearSearch() {
 const phone = window.matchMedia('(max-width: 600px)');
 function placeTools() {
   const tools = $('docTools');
+  // The Notes button joins that row too (the controls row has no room left on a phone).
+  if (phone.matches) tools.appendChild($('notesBtn'));
+  else $('viewBtn').after($('notesBtn'));
   if (phone.matches) {
     if (!tools.closest('.player')) $('player').insertBefore(tools, $('player').querySelector('.seek-row'));
   } else if (!tools.closest('#docSection')) {
@@ -1101,28 +1114,26 @@ function placeTools() {
   }
 }
 
-/** While typing in the controls on a phone, keep them right above the on-screen keyboard. */
+/** While typing in the controls on a phone (search, page box, a note), keep them right above the keyboard. */
 function bindTyping() {
-  const tools = $('docTools');
   const vv = window.visualViewport;
+  const body = document.body.classList;
+  const typingField = (el) => phone.matches && !!el?.matches?.('#docTools input, #noteText') && !!el.closest('.player');
   const lift = () => {
     // Where the browser doesn't shrink the page for the keyboard, raise the controls by hand.
-    const kb = vv && document.body.classList.contains('typing') ? Math.round(window.innerHeight - vv.height - vv.offsetTop) : 0;
+    const kb = vv && body.contains('typing') ? Math.round(window.innerHeight - vv.height - vv.offsetTop) : 0;
     $('player').style.bottom = kb > 60 ? kb + 'px' : '';
   };
-  tools.addEventListener('focusin', (e) => {
-    if (!e.target.matches('input') || !tools.closest('.player')) return;
-    document.body.classList.add('typing');
+  const update = () => {
+    const el = document.activeElement;
+    const on = typingField(el);
+    body.toggle('typing', on);
+    body.toggle('typing-note', on && el.id === 'noteText');
     lift();
-  });
-  tools.addEventListener('focusout', () => {
-    // Moving between the two boxes keeps the typing layout.
-    setTimeout(() => {
-      if (tools.contains(document.activeElement) && document.activeElement.matches('input')) return;
-      document.body.classList.remove('typing');
-      lift();
-    }, 0);
-  });
+  };
+  $('player').addEventListener('focusin', update);
+  // Moving between two fields keeps the typing layout, so look once focus has settled.
+  $('player').addEventListener('focusout', () => setTimeout(update, 0));
   vv?.addEventListener('resize', lift);
   vv?.addEventListener('scroll', lift);
 }
@@ -1180,6 +1191,241 @@ function bindFind() {
       e.preventDefault();
       if (e.shiftKey) findPrev(); else findNext();
     }
+  });
+}
+
+// ---------- Notes ----------
+// A note belongs to one sentence of a document. Notes are kept on this device (IndexedDB) under a key
+// made from the document's text, so they survive closing the document and come back whenever the
+// same file is opened again (on this device; they are not synced between devices).
+let notes = [];        // { id, i: sentence, quote, text, created, updated }
+let notesKey = null;
+let editing = null;    // { id (null for a new note), i } while the editor is open
+const QUOTE_LEN = 80;
+const NOTE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10l6-6V5a2 2 0 0 0-2-2zM7 7h10v2H7V7zm0 4h10v2H7v-2zm0 4h5v2H7v-2zm7 4.5V14h5.5L14 19.5z"/></svg>';
+const EDIT_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>';
+
+/** Key for a document's notes: a hash of its words, ignoring spacing (so re-splitting sentences keeps it). */
+function notesKeyOf(d) {
+  const s = d.sentences.join('').replace(/\s+/g, '');
+  let h = 0x811c9dc5;
+  for (let k = 0; k < s.length; k++) { h ^= s.charCodeAt(k); h = Math.imul(h, 0x01000193); }
+  return 'notes:' + s.length.toString(36) + ':' + (h >>> 0).toString(36);
+}
+
+async function loadNotes(d) {
+  const key = notesKeyOf(d);
+  notesKey = key;
+  const list = (await idb('readonly', (st) => st.get(key)).catch(() => null)) || [];
+  if (notesKey !== key || doc !== d) return; // another document was opened meanwhile
+  for (const n of list) {
+    // Find the sentence again by its words if the numbering changed.
+    const q = (n.quote || '').slice(0, 40);
+    if (q && !(d.sentences[n.i] || '').startsWith(q)) {
+      const k = d.sentences.findIndex((t) => t.startsWith(q));
+      if (k >= 0) n.i = k;
+    }
+    n.i = Math.min(Math.max(0, n.i | 0), d.sentences.length - 1);
+  }
+  notes = list;
+  renderNotes();
+}
+
+function storeNotes() {
+  const key = notesKey;
+  if (!key) return;
+  const list = notes.map((n) => ({ ...n }));
+  idb('readwrite', (st) => (list.length ? st.put(list, key) : st.delete(key))).catch((e) => {
+    console.warn('Could not save notes', e);
+    toast('Could not save the note on this device.');
+  });
+}
+
+const clip = (t, n = 140) => (t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t);
+function noteWhere(i) {
+  const p = sentencePage[i];
+  if (p === undefined || !doc.pages?.length) return '';
+  const lbl = doc.pages[p].label;
+  return lbl.startsWith('photo') ? lbl : 'Page ' + (p + 1);
+}
+
+/** Show the notes: the list in the panel, and (if switched on) cards in text view and pins on the pages. */
+function renderNotes() {
+  document.querySelectorAll('.note-card, .note-pin').forEach((el) => el.remove());
+  document.querySelectorAll('.doc-text .s.has-note').forEach((el) => el.classList.remove('has-note'));
+  notes.sort((a, b) => a.i - b.i || a.created - b.created);
+  const n = notes.length;
+  $('notesBadge').textContent = n > 99 ? '99+' : String(n);
+  $('notesBadge').hidden = !n;
+  $('notesCount').textContent = n ? `(${n})` : '';
+  $('showNotes').checked = !!settings.showNotes;
+  renderNotesList();
+  if (!settings.showNotes || !doc) return;
+  for (const note of notes) {
+    const span = spans[note.i];
+    const p = span?.closest('p');
+    if (p) {
+      span.classList.add('has-note');
+      let after = p; // after the paragraph, and after its other notes
+      while (after.nextElementSibling?.classList.contains('note-card')) after = after.nextElementSibling;
+      const card = document.createElement('aside');
+      card.className = 'note-card';
+      card.dataset.note = note.id;
+      card.title = 'Edit note';
+      card.innerHTML = NOTE_ICON;
+      const body = document.createElement('span');
+      body.textContent = note.text;
+      card.append(body);
+      after.after(card);
+    }
+    const g = doc.boxes?.[note.i]?.[0];
+    const r = g?.r?.[0];
+    if (r && pageEls[g.p]) {
+      const pin = document.createElement('div');
+      pin.className = 'note-pin';
+      pin.dataset.note = note.id;
+      pin.title = clip(note.text, 200);
+      pin.innerHTML = NOTE_ICON;
+      // Left of the sentence's first line (kept on the page).
+      pin.style.left = Math.max(0.07, r[0]) * 100 + '%';
+      pin.style.top = r[1] * 100 + '%';
+      pageEls[g.p].appendChild(pin);
+    }
+  }
+}
+
+function renderNotesList() {
+  const ol = $('notesList');
+  ol.textContent = '';
+  $('notesEmpty').hidden = notes.length > 0;
+  if (!doc) return;
+  for (const note of notes) {
+    const li = document.createElement('li');
+    li.dataset.note = note.id;
+    if (editing?.id === note.id) li.classList.add('editing');
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'note-go';
+    go.title = 'Go to this place';
+    const where = noteWhere(note.i);
+    if (where) { const w = document.createElement('span'); w.className = 'note-where'; w.textContent = where; go.append(w); }
+    const q = document.createElement('span');
+    q.className = 'note-q';
+    q.textContent = '“' + clip(doc.sentences[note.i] || note.quote, 120) + '”';
+    const t = document.createElement('span');
+    t.className = 'note-t';
+    t.textContent = note.text;
+    go.append(q, t);
+    const edit = document.createElement('button');
+    edit.type = 'button';
+    edit.className = 'tool-btn note-edit';
+    edit.setAttribute('aria-label', 'Edit note');
+    edit.title = 'Edit note';
+    edit.innerHTML = EDIT_ICON;
+    li.append(go, edit);
+    ol.appendChild(li);
+  }
+}
+
+/** The sentence a new note goes on: where a text selection starts, otherwise where the reader is. */
+function noteTarget() {
+  const sel = window.getSelection();
+  const node = sel && !sel.isCollapsed ? sel.anchorNode : null;
+  const el = node && (node.nodeType === 1 ? node : node.parentElement);
+  const s = el?.closest?.('.doc-text .s');
+  return s ? Number(s.dataset.i) : Math.max(0, reader.index || 0);
+}
+
+function openNoteEditor(note) {
+  if (!doc) return;
+  if (editing) saveNote();
+  const i = note ? note.i : noteTarget();
+  editing = { id: note?.id ?? null, i };
+  const where = noteWhere(i);
+  $('noteQuote').textContent = (where ? where + ' · ' : '') + '“' + clip(doc.sentences[i] || '', 160) + '”';
+  $('noteText').value = note?.text || '';
+  $('noteDelete').hidden = !note;
+  $('noteEditor').hidden = false;
+  showNotesPanel(true);
+  renderNotesList();
+  $('noteText').focus();
+}
+
+function closeNoteEditor() {
+  editing = null;
+  $('noteEditor').hidden = true;
+  $('noteText').blur();
+  renderNotesList();
+}
+
+/** Save what is in the editor (also used when the panel is closed, so nothing typed is lost). */
+function saveNote() {
+  if (!editing || !doc) return;
+  const text = $('noteText').value.trim();
+  const e = editing;
+  const now = Date.now();
+  if (e.id) {
+    const n = notes.find((x) => x.id === e.id);
+    if (n && text && text !== n.text) { n.text = text; n.updated = now; }
+  } else if (text) {
+    notes.push({ id: now.toString(36) + Math.random().toString(36).slice(2, 7), i: e.i, quote: (doc.sentences[e.i] || '').slice(0, QUOTE_LEN), text, created: now, updated: now });
+    if (!settings.showNotes) toast('Note saved. Notes are hidden in the document: switch on "Show in document" to see them there.');
+  }
+  closeNoteEditor();
+  storeNotes();
+  renderNotes();
+}
+
+function deleteNote() {
+  if (!editing?.id) return;
+  if (!confirm('Delete this note?')) return;
+  notes = notes.filter((x) => x.id !== editing.id);
+  closeNoteEditor();
+  storeNotes();
+  renderNotes();
+}
+
+function showNotesPanel(open) {
+  if (!open && editing) saveNote();
+  $('notesPanel').hidden = !open;
+  $('notesBtn').classList.toggle('on', open);
+  $('notesBtn').setAttribute('aria-expanded', String(open));
+  if (open) {
+    $('settings').hidden = true;
+    $('volumeRow').classList.remove('open');
+    $('speedRow').classList.remove('open');
+  }
+}
+
+function goToNote(note) {
+  reader.seek(note.i);
+  if (phone.matches) showNotesPanel(false); // the panel covers most of a phone screen
+  requestAnimationFrame(() => scrollToSentence(note.i, 'smooth', true));
+}
+
+const noteById = (id) => notes.find((n) => n.id === id);
+
+function bindNotes() {
+  $('notesBtn').addEventListener('click', () => showNotesPanel($('notesPanel').hidden));
+  $('addNoteBtn').addEventListener('click', () => openNoteEditor(null));
+  // Buttons under the text box: keep the box focused until the click is handled (on phones, losing
+  // focus first closes the keyboard and moves the buttons away from under the finger).
+  for (const id of ['noteSave', 'noteCancel', 'noteDelete', 'findPrev', 'findNext']) {
+    $(id).addEventListener('mousedown', (e) => e.preventDefault());
+  }
+  $('noteSave').addEventListener('click', saveNote);
+  $('noteCancel').addEventListener('click', closeNoteEditor);
+  $('noteDelete').addEventListener('click', deleteNote);
+  $('noteText').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); saveNote(); }
+  });
+  $('showNotes').addEventListener('change', (e) => { settings.showNotes = e.target.checked; saveSettings(); renderNotes(); });
+  $('notesList').addEventListener('click', (e) => {
+    const li = e.target.closest('li');
+    const note = li && noteById(li.dataset.note);
+    if (!note) return;
+    if (e.target.closest('.note-edit')) openNoteEditor(note);
+    else if (e.target.closest('.note-go')) goToNote(note);
   });
 }
 
@@ -1286,8 +1532,9 @@ function showVolume() {
   $('muteBtn').setAttribute('aria-label', v === 0 ? 'Unmute' : 'Mute');
 }
 
-const popupsOpen = () => !$('settings').hidden || $('volumeRow').classList.contains('open') || $('speedRow').classList.contains('open');
+const popupsOpen = () => !$('settings').hidden || !$('notesPanel').hidden || $('volumeRow').classList.contains('open') || $('speedRow').classList.contains('open');
 function closePopups() {
+  showNotesPanel(false);
   $('settings').hidden = true;
   $('volumeRow').classList.remove('open');
   $('speedRow').classList.remove('open');
@@ -1325,7 +1572,7 @@ function bind() {
 
   $('closeDoc').addEventListener('click', () => {
     // Closing forgets the current document (a long book takes a while to open again), so ask first.
-    if (!confirm('Close this document and open another?\nYour place in this one will be lost.')) return;
+    if (!confirm('Close this document and open another?\nYour place in this one will be lost (its notes are kept).')) return;
     closeFigure();
     closeDoc();
   });
@@ -1349,7 +1596,11 @@ function bind() {
     reader.seek(Number(e.target.value));
     scrollToSentence(Number(e.target.value), 'auto');
   });
-  $('settingsBtn').addEventListener('click', () => { $('settings').hidden = !$('settings').hidden; });
+  $('settingsBtn').addEventListener('click', () => {
+    const open = $('settings').hidden;
+    if (open) showNotesPanel(false);
+    $('settings').hidden = !open;
+  });
   // Tapping anywhere outside the controls closes the settings (and the speed / volume pop-ups).
   // That tap only closes them: it doesn't also start reading from the sentence or open a figure.
   let swallowClick = false;
@@ -1372,6 +1623,8 @@ function bind() {
   });
 
   $('docText').addEventListener('click', (e) => {
+    const card = e.target.closest('.note-card');
+    if (card) { openNoteEditor(noteById(card.dataset.note)); return; }
     const link = e.target.closest('.figlink');
     if (link) { e.preventDefault(); openFigure(figByLabel.get(link.dataset.label)); return; }
     const fig = e.target.closest('figure');
@@ -1382,6 +1635,8 @@ function bind() {
 
   // Click on an original page: read from the sentence under the pointer (or the nearest one below it).
   $('pageView').addEventListener('click', (e) => {
+    const pin = e.target.closest('.note-pin');
+    if (pin) { openNoteEditor(noteById(pin.dataset.note)); return; }
     const el = e.target.closest('.page');
     if (!el) return;
     const p = Number(el.dataset.p);
@@ -1431,6 +1686,7 @@ function bind() {
     settings.figPlace = e.target.value; saveSettings();
     if (!doc) return;
     buildTextView();
+    renderNotes();
     paintMatches();
     paintCurrent();
     const i = lastIdx; lastIdx = -1;
@@ -1486,6 +1742,7 @@ async function init() {
   bindZoom();
   bindDragScroll();
   bindFind();
+  bindNotes();
   initVoices();
 
   const saved = await loadDoc();

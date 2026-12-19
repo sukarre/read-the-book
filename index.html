@@ -107,6 +107,10 @@
         <button id="viewBtn" class="icon small" type="button" hidden aria-label="Text view" title="Text view">
           <svg id="viewIcon" viewBox="0 0 24 24"></svg>
         </button>
+        <button id="notesBtn" class="icon small notes-btn" type="button" aria-label="Notes" title="Notes" aria-expanded="false">
+          <svg viewBox="0 0 24 24"><path d="M19 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10l6-6V5a2 2 0 0 0-2-2zM7 7h10v2H7V7zm0 4h10v2H7v-2zm0 4h5v2H7v-2zm7 4.5V14h5.5L14 19.5z"/></svg>
+          <span id="notesBadge" class="notes-badge" hidden></span>
+        </button>
       </div>
       <div class="ctl-center">
       <button id="prevBtn" class="icon" aria-label="Previous sentence" title="Previous (←)">
@@ -185,6 +189,25 @@
       </label>
       <button id="previewBtn" class="btn small">Preview voice</button>
       <p id="voiceHint" class="hint"></p>
+    </div>
+
+    <div id="notesPanel" class="notes-panel" hidden aria-label="Notes">
+      <div class="notes-head">
+        <strong>Notes <span id="notesCount" class="tool-muted"></span></strong>
+        <label class="notes-show"><input id="showNotes" type="checkbox" /> Show in document</label>
+        <button id="addNoteBtn" class="btn small primary" type="button">Add note</button>
+      </div>
+      <div id="noteEditor" class="note-editor" hidden>
+        <div id="noteQuote" class="note-quote"></div>
+        <textarea id="noteText" rows="3" placeholder="Write your note…"></textarea>
+        <div class="row">
+          <button id="noteSave" class="btn small primary" type="button">Save</button>
+          <button id="noteCancel" class="btn small" type="button">Cancel</button>
+          <button id="noteDelete" class="btn small note-danger" type="button">Delete</button>
+        </div>
+      </div>
+      <p id="notesEmpty" class="hint notes-empty">No notes yet. <b>Add note</b> attaches a note to the sentence being read (or to text you have selected). Notes are saved on this device and come back whenever you open the same file.</p>
+      <ol id="notesList" class="notes-list"></ol>
     </div>
   </footer>
 
