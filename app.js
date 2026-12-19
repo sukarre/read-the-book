@@ -1338,6 +1338,25 @@ function renderNotesList() {
   ol.textContent = '';
   $('notesEmpty').hidden = notes.length > 0;
   if (!doc) return;
+  // "Hidden" hides them here too (except the one being edited); showing them again is one tap.
+  if (settings.notesMode === 'off' && notes.length) {
+    const li = document.createElement('li');
+    li.className = 'notes-none';
+    li.textContent = `${notes.length} ${notes.length === 1 ? 'note is' : 'notes are'} hidden. `;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'notes-show-btn';
+    b.textContent = 'Show notes';
+    b.addEventListener('click', () => {
+      settings.notesMode = 'all';
+      listAll = false;
+      saveSettings();
+      renderNotes();
+    });
+    li.append(b);
+    ol.appendChild(li);
+    return;
+  }
   // "Current page only" applies to the list too; the rest are one tap away.
   const cur = currentNotesPage();
   const here = cur === undefined || listAll ? notes : notes.filter((n) => sentencePage[n.i] === cur);
@@ -1428,7 +1447,7 @@ function saveNote() {
     if (n && text && text !== n.text) { n.text = text; n.updated = now; }
   } else if (text) {
     notes.push({ id: now.toString(36) + Math.random().toString(36).slice(2, 7), i: e.i, quote: (doc.sentences[e.i] || '').slice(0, QUOTE_LEN), text, created: now, updated: now });
-    if (settings.notesMode === 'off') toast('Note saved. Notes are hidden in the document: change "Show in document" to see them there.');
+    if (settings.notesMode === 'off') toast('Note saved. Notes are hidden: change "Show notes" to see them.');
   }
   closeNoteEditor();
   storeNotes();
