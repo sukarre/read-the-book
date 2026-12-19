@@ -542,3 +542,11 @@ body.typing .player .doc-tools { margin-bottom: 0; }
   }
   body.panel-open .volume-row.open .vol-slider { display: flex; }
 }
+
+/* "Current page only": the list shows this page's notes, the rest a tap away */
+.notes-list li.notes-none { border: 0; background: transparent; color: var(--muted); padding: 4px 2px; }
+.notes-list li.notes-more { border: 0; background: transparent; }
+.notes-more button {
+  border: 0; background: transparent; color: var(--accent); font: inherit; padding: 4px 2px; cursor: pointer;
+  text-decoration: underline; text-underline-offset: 3px;
+}

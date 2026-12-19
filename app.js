@@ -918,8 +918,12 @@ let pageMarks = [];    // page index -> its "page N" marker in text view
 
 function indexPages(d) {
   sentencePage = new Array(d.sentences.length);
-  for (const b of d.blocks || []) if (b.type === 'p' && b.page !== undefined) for (const i of b.s) sentencePage[i] = b.page;
-  d.boxes?.forEach((bx, i) => { if (sentencePage[i] === undefined && bx?.[0]) sentencePage[i] = bx[0].p; });
+  // The page a sentence's first line is on. (A paragraph's page is only where it starts: paragraphs
+  // can run on to the next page.)
+  d.boxes?.forEach((bx, i) => { if (bx?.[0]) sentencePage[i] = bx[0].p; });
+  for (const b of d.blocks || []) if (b.type === 'p' && b.page !== undefined) for (const i of b.s) sentencePage[i] ??= b.page;
+  // Anything left without a page belongs with the text before it.
+  if (d.pages?.length) for (let i = 1; i < sentencePage.length; i++) sentencePage[i] ??= sentencePage[i - 1];
 }
 
 function showPageTools() {
@@ -1310,8 +1314,10 @@ function renderNotes() {
 /** "Current page only": show just the notes on the page being read (the one in the page box). */
 let notesPage;
 function applyNotesPage() {
-  const cur = settings.notesMode === 'page' && doc?.pages?.length && lastIdx >= 0 ? sentencePage[lastIdx] : undefined;
+  const cur = currentNotesPage();
+  if (cur !== notesPage) listAll = false; // a new page starts with just its own notes
   notesPage = cur;
+  renderNotesList();
   const shown = (p) => cur === undefined || p === undefined || p === cur;
   document.querySelectorAll('.note-card, .note-pin').forEach((el) => {
     el.hidden = !shown(el.dataset.page === undefined ? undefined : Number(el.dataset.page));
@@ -1324,12 +1330,25 @@ function followNotesPage(i) {
   if (settings.notesMode === 'page' && notes.length && sentencePage[i] !== notesPage) applyNotesPage();
 }
 
+let listAll = false; // "Current page only": the list was expanded to every note
+const currentNotesPage = () => (settings.notesMode === 'page' && doc?.pages?.length && lastIdx >= 0 ? sentencePage[lastIdx] : undefined);
+
 function renderNotesList() {
   const ol = $('notesList');
   ol.textContent = '';
   $('notesEmpty').hidden = notes.length > 0;
   if (!doc) return;
-  for (const note of notes) {
+  // "Current page only" applies to the list too; the rest are one tap away.
+  const cur = currentNotesPage();
+  const here = cur === undefined || listAll ? notes : notes.filter((n) => sentencePage[n.i] === cur);
+  const others = notes.length - here.length;
+  if (cur !== undefined && !here.length && notes.length) {
+    const li = document.createElement('li');
+    li.className = 'notes-none';
+    li.textContent = 'No notes on this page.';
+    ol.appendChild(li);
+  }
+  for (const note of here) {
     const li = document.createElement('li');
     li.dataset.note = note.id;
     if (editing?.id === note.id) li.classList.add('editing');
@@ -1353,6 +1372,16 @@ function renderNotesList() {
     edit.title = 'Edit note';
     edit.innerHTML = EDIT_ICON;
     li.append(go, edit);
+    ol.appendChild(li);
+  }
+  if (cur !== undefined && (others || listAll) && notes.length) {
+    const li = document.createElement('li');
+    li.className = 'notes-more';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = listAll ? 'Show only this page\'s notes' : `Show ${others} more ${others === 1 ? 'note' : 'notes'} on other pages`;
+    b.addEventListener('click', () => { listAll = !listAll; renderNotesList(); });
+    li.append(b);
     ol.appendChild(li);
   }
 }
@@ -1457,7 +1486,7 @@ function bindNotes() {
   $('noteText').addEventListener('keydown', (e) => {
     if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); saveNote(); }
   });
-  $('notesMode').addEventListener('change', (e) => { settings.notesMode = e.target.value; saveSettings(); renderNotes(); });
+  $('notesMode').addEventListener('change', (e) => { settings.notesMode = e.target.value; listAll = false; saveSettings(); renderNotes(); });
   $('notesList').addEventListener('click', (e) => {
     const li = e.target.closest('li');
     const note = li && noteById(li.dataset.note);
