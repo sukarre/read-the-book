@@ -458,7 +458,10 @@ body.typing .player .doc-tools { margin-bottom: 0; }
 .notes-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: 4px; }
 .notes-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .notes-show { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.notes-show input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.notes-show select {
+  font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  padding: 5px 6px; min-height: 34px;
+}
 .note-editor { margin-top: 10px; }
 .note-quote { color: var(--muted); font-style: italic; margin-bottom: 6px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .note-editor textarea {

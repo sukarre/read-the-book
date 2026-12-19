@@ -50,7 +50,10 @@ const saveDoc = (doc) => idb('readwrite', (s) => s.put(doc, 'current')).catch((e
 const loadDoc = () => idb('readonly', (s) => s.get('current')).catch(() => null);
 const clearDoc = () => idb('readwrite', (s) => s.delete('current')).catch(() => {});
 
-const settings = Object.assign({ lang: 'en', voiceURI: null, rate: 0.95, pitch: 1, volume: 1, sleep: 0, view: 'page', autoOpenFig: false, figPlace: 'printed', readCaptions: false, sentencePause: 0.6, paraPause: 1.5, pageZoom: 1, textZoom: 1, figZoom: 1, showNotes: true }, lsGet(LS.settings, {}));
+const settings = Object.assign({ lang: 'en', voiceURI: null, rate: 0.95, pitch: 1, volume: 1, sleep: 0, view: 'page', autoOpenFig: false, figPlace: 'printed', readCaptions: false, sentencePause: 0.6, paraPause: 1.5, pageZoom: 1, textZoom: 1, figZoom: 1 }, lsGet(LS.settings, {}));
+// Notes in the document: 'all' (every page), 'page' (only the current page's) or 'off'.
+if (!['all', 'page', 'off'].includes(settings.notesMode)) settings.notesMode = settings.showNotes === false ? 'off' : 'all';
+delete settings.showNotes;
 const saveSettings = () => lsSet(LS.settings, settings);
 
 // ---------- State ----------
@@ -871,6 +874,7 @@ function highlight(i) {
   $('posLabel').textContent = `${i + 1} / ${doc.sentences.length}`;
   lsSet(LS.pos, i);
   showCurrentPage(i);
+  followNotesPage(i);
   updateFigChips(i);
   if (reader.playing) {
     scrollToSentence(i, 'smooth');
@@ -1264,9 +1268,9 @@ function renderNotes() {
   $('notesBadge').textContent = n > 99 ? '99+' : String(n);
   $('notesBadge').hidden = !n;
   $('notesCount').textContent = n ? `(${n})` : '';
-  $('showNotes').checked = !!settings.showNotes;
+  $('notesMode').value = settings.notesMode;
   renderNotesList();
-  if (!settings.showNotes || !doc) return;
+  if (settings.notesMode === 'off' || !doc) return;
   for (const note of notes) {
     const span = spans[note.i];
     const p = span?.closest('p');
@@ -1277,6 +1281,7 @@ function renderNotes() {
       const card = document.createElement('aside');
       card.className = 'note-card';
       card.dataset.note = note.id;
+      if (sentencePage[note.i] !== undefined) card.dataset.page = sentencePage[note.i];
       card.title = 'Edit note';
       card.innerHTML = NOTE_ICON;
       const body = document.createElement('span');
@@ -1290,6 +1295,7 @@ function renderNotes() {
       const pin = document.createElement('div');
       pin.className = 'note-pin';
       pin.dataset.note = note.id;
+      pin.dataset.page = g.p;
       pin.title = clip(note.text, 200);
       pin.innerHTML = NOTE_ICON;
       // Left of the sentence's first line (kept on the page).
@@ -1298,6 +1304,24 @@ function renderNotes() {
       pageEls[g.p].appendChild(pin);
     }
   }
+  applyNotesPage();
+}
+
+/** "Current page only": show just the notes on the page being read (the one in the page box). */
+let notesPage;
+function applyNotesPage() {
+  const cur = settings.notesMode === 'page' && doc?.pages?.length && lastIdx >= 0 ? sentencePage[lastIdx] : undefined;
+  notesPage = cur;
+  const shown = (p) => cur === undefined || p === undefined || p === cur;
+  document.querySelectorAll('.note-card, .note-pin').forEach((el) => {
+    el.hidden = !shown(el.dataset.page === undefined ? undefined : Number(el.dataset.page));
+  });
+  if (settings.notesMode === 'off') return;
+  for (const note of notes) spans[note.i]?.classList.toggle('has-note', shown(sentencePage[note.i]));
+}
+/** Called as reading moves on: only does work when the page changes. */
+function followNotesPage(i) {
+  if (settings.notesMode === 'page' && notes.length && sentencePage[i] !== notesPage) applyNotesPage();
 }
 
 function renderNotesList() {
@@ -1375,7 +1399,7 @@ function saveNote() {
     if (n && text && text !== n.text) { n.text = text; n.updated = now; }
   } else if (text) {
     notes.push({ id: now.toString(36) + Math.random().toString(36).slice(2, 7), i: e.i, quote: (doc.sentences[e.i] || '').slice(0, QUOTE_LEN), text, created: now, updated: now });
-    if (!settings.showNotes) toast('Note saved. Notes are hidden in the document: switch on "Show in document" to see them there.');
+    if (settings.notesMode === 'off') toast('Note saved. Notes are hidden in the document: change "Show in document" to see them there.');
   }
   closeNoteEditor();
   storeNotes();
@@ -1433,7 +1457,7 @@ function bindNotes() {
   $('noteText').addEventListener('keydown', (e) => {
     if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); saveNote(); }
   });
-  $('showNotes').addEventListener('change', (e) => { settings.showNotes = e.target.checked; saveSettings(); renderNotes(); });
+  $('notesMode').addEventListener('change', (e) => { settings.notesMode = e.target.value; saveSettings(); renderNotes(); });
   $('notesList').addEventListener('click', (e) => {
     const li = e.target.closest('li');
     const note = li && noteById(li.dataset.note);

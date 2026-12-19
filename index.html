@@ -99,7 +99,13 @@
       </button>
     </div>
     <div class="notes-head">
-      <label class="notes-show"><input id="showNotes" type="checkbox" /> Show in document</label>
+      <label class="notes-show">Show in document
+        <select id="notesMode">
+          <option value="all">On every page</option>
+          <option value="page">Current page only</option>
+          <option value="off">Hidden</option>
+        </select>
+      </label>
       <button id="addNoteBtn" class="btn small primary" type="button">Add note</button>
     </div>
     <div id="noteEditor" class="note-editor" hidden>
