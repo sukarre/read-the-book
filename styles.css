@@ -1,4 +1,6 @@
 :root {
+  /* Figure panel width: leaves the reading column (and the controls) at least 500 px, plus a scrollbar. */
+  --fig-w: min(46vw, 720px, calc(100vw - 520px));
   --bg: #f6f2ea;
   --panel: #fffdf8;
   --ink: #2b2a27;
@@ -162,7 +164,7 @@ a.figlink:hover { text-decoration-style: solid; }
 .doc-text p.caption { font: 0.9rem/1.45 system-ui, sans-serif; color: var(--muted); }
 
 .fig-panel {
-  position: fixed; z-index: 20; top: 0; right: 0; bottom: 0; width: min(46vw, 720px);
+  position: fixed; z-index: 20; top: 0; right: 0; bottom: 0; width: var(--fig-w);
   background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 30px rgba(0,0,0,.18);
   display: flex; flex-direction: column; padding: 14px 16px 16px;
 }
@@ -176,9 +178,12 @@ button.icon.small svg { width: 22px; height: 22px; }
 
 /* Wide screens: the panel sits beside the text, which stays readable next to it. */
 @media (min-width: 900px) {
-  body.panel-open main, body.panel-open .player { margin-right: min(46vw, 720px); }
+  body.panel-open main, body.panel-open .player { margin-right: var(--side-w, var(--fig-w)); }
   body.panel-open .player { right: 0; }
-  body.panel-open .top { margin-right: calc(min(46vw, 720px) + 0px); }
+  body.panel-open .top { margin-right: var(--side-w, var(--fig-w)); }
+  /* The notes panel is narrower than the figure panel: it holds text, not a page. */
+  body.notes-open { --side-w: min(34vw, 440px); }
+  .notes-side { width: var(--side-w); }
 }
 /* Phones: the panel slides up over the bottom half. */
 @media (max-width: 899px) {
@@ -448,12 +453,10 @@ body.typing .player .doc-tools { margin-bottom: 0; }
   position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   background: #d9a520; color: #1a1a1a; font: 700 .62rem/16px system-ui, sans-serif; text-align: center; pointer-events: none;
 }
-.notes-panel {
-  max-width: 860px; margin: 10px auto 0; border-top: 1px solid var(--line); padding-top: 10px;
-  max-height: 45vh; overflow-y: auto; overscroll-behavior: contain; font: .9rem system-ui, sans-serif;
-}
-.notes-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.notes-head strong { margin-right: auto; }
+.notes-side { font: .9rem system-ui, sans-serif; }
+.notes-side .fig-head strong { font-size: 1rem; }
+.notes-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin-top: 4px; }
+.notes-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .notes-show { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .notes-show input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
 .note-editor { margin-top: 10px; }
@@ -494,9 +497,11 @@ body.typing .player .doc-tools { margin-bottom: 0; }
 .page .note-pin svg { width: 14px; height: 14px; fill: #4a3a08; }
 
 /* Phones: while writing a note, only the notes panel stays above the keyboard. */
-body.typing-note .player .doc-tools { display: none; }
-body.typing-note .notes-panel { max-height: 38vh; margin-top: 0; border-top: 0; padding-top: 0; }
-body.typing-note .notes-head, body.typing-note .notes-list, body.typing-note .notes-empty { display: none; }
+@media (max-width: 899px) {
+  body.typing-note .player { display: none; }
+  body.typing-note .notes-side { bottom: var(--kb, 0px); height: auto; max-height: 60vh; }
+  body.typing-note .notes-head, body.typing-note .notes-body { display: none; }
+}
 
 /* Phones: the Notes button sits in the search row */
 .doc-tools .notes-btn {
@@ -514,4 +519,23 @@ body.typing-note .notes-head, body.typing-note .notes-list, body.typing-note .no
   .ctl-center button.icon.play { width: 48px; height: 48px; }
   .speed-pill { min-width: 36px; padding: 0 3px; }
   .volume-row button.icon.small { width: 30px; height: 30px; }
+}
+
+/* Wide screens with a side panel open (notes or figure): the controls get narrower, so the volume
+   bar pops up from the speaker button (as on phones) and the buttons tighten a little. */
+@media (min-width: 900px) {
+  body.panel-open .player { padding-left: 8px; padding-right: 8px; }
+  body.panel-open .controls { gap: 4px; }
+  body.panel-open .ctl-left button.icon.small { width: 34px; height: 34px; }
+  body.panel-open .ctl-center { gap: 2px; }
+  body.panel-open .ctl-center button.icon:not(.play) { width: 40px; height: 40px; }
+  body.panel-open .ctl-center button.icon:not(.play) svg { width: 24px; height: 24px; }
+  body.panel-open .ctl-center button.icon.play { width: 52px; height: 52px; }
+  body.panel-open .speed-pill { min-width: 44px; }
+  body.panel-open .vol-slider {
+    display: none; position: absolute; right: 0; bottom: calc(100% + 8px); width: 210px; z-index: 5;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+    box-shadow: var(--shadow);
+  }
+  body.panel-open .volume-row.open .vol-slider { display: flex; }
 }

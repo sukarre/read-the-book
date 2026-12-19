@@ -91,6 +91,32 @@
     <p id="figCaption" class="fig-caption"></p>
   </aside>
 
+  <aside id="notesPanel" class="fig-panel notes-side" hidden aria-label="Notes">
+    <div class="fig-head">
+      <strong>Notes <span id="notesCount" class="tool-muted"></span></strong>
+      <button id="notesClose" class="icon small" type="button" aria-label="Close notes" title="Close notes">
+        <svg viewBox="0 0 24 24"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>
+      </button>
+    </div>
+    <div class="notes-head">
+      <label class="notes-show"><input id="showNotes" type="checkbox" /> Show in document</label>
+      <button id="addNoteBtn" class="btn small primary" type="button">Add note</button>
+    </div>
+    <div id="noteEditor" class="note-editor" hidden>
+      <div id="noteQuote" class="note-quote"></div>
+      <textarea id="noteText" rows="3" placeholder="Write your note…"></textarea>
+      <div class="row">
+        <button id="noteSave" class="btn small primary" type="button">Save</button>
+        <button id="noteCancel" class="btn small" type="button">Cancel</button>
+        <button id="noteDelete" class="btn small note-danger" type="button">Delete</button>
+      </div>
+    </div>
+    <div class="notes-body">
+      <p id="notesEmpty" class="hint notes-empty">No notes yet. <b>Add note</b> attaches a note to the sentence being read (or to text you have selected). Notes are saved on this device and come back whenever you open the same file.</p>
+      <ol id="notesList" class="notes-list"></ol>
+    </div>
+  </aside>
+
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <footer id="player" class="player" hidden>
     <div id="figChips" class="fig-chips" hidden aria-label="Figures mentioned here"></div>
@@ -191,24 +217,6 @@
       <p id="voiceHint" class="hint"></p>
     </div>
 
-    <div id="notesPanel" class="notes-panel" hidden aria-label="Notes">
-      <div class="notes-head">
-        <strong>Notes <span id="notesCount" class="tool-muted"></span></strong>
-        <label class="notes-show"><input id="showNotes" type="checkbox" /> Show in document</label>
-        <button id="addNoteBtn" class="btn small primary" type="button">Add note</button>
-      </div>
-      <div id="noteEditor" class="note-editor" hidden>
-        <div id="noteQuote" class="note-quote"></div>
-        <textarea id="noteText" rows="3" placeholder="Write your note…"></textarea>
-        <div class="row">
-          <button id="noteSave" class="btn small primary" type="button">Save</button>
-          <button id="noteCancel" class="btn small" type="button">Cancel</button>
-          <button id="noteDelete" class="btn small note-danger" type="button">Delete</button>
-        </div>
-      </div>
-      <p id="notesEmpty" class="hint notes-empty">No notes yet. <b>Add note</b> attaches a note to the sentence being read (or to text you have selected). Notes are saved on this device and come back whenever you open the same file.</p>
-      <ol id="notesList" class="notes-list"></ol>
-    </div>
   </footer>
 
   <script type="module" src="app.js"></script>

@@ -308,6 +308,7 @@ function mentionedFigures(text) {
 let panelFig = null;
 async function openFigure(block) {
   if (!block) return;
+  showNotesPanel(false);
   panelFig = block;
   const body = $('figBody');
   body.textContent = '';
@@ -638,7 +639,8 @@ function bindZoom() {
   window.addEventListener('wheel', (e) => {
     if (!e.ctrlKey || !doc) return;
     e.preventDefault();
-    const which = e.target.closest?.('.fig-panel') ? 'fig' : activeView();
+    if (e.target.closest?.('#notesPanel')) return;
+    const which = e.target.closest?.('#figPanel') ? 'fig' : activeView();
     setZoom(which, getZoom(which) * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY);
   }, { passive: false });
   // Ctrl + / Ctrl - / Ctrl 0 zoom the document (or the figure, while the mouse is over it).
@@ -1118,11 +1120,13 @@ function placeTools() {
 function bindTyping() {
   const vv = window.visualViewport;
   const body = document.body.classList;
-  const typingField = (el) => phone.matches && !!el?.matches?.('#docTools input, #noteText') && !!el.closest('.player');
+  const typingField = (el) => (el?.id === 'noteText' ? sheet.matches
+    : phone.matches && !!el?.matches?.('#docTools input') && !!el.closest('.player'));
   const lift = () => {
     // Where the browser doesn't shrink the page for the keyboard, raise the controls by hand.
     const kb = vv && body.contains('typing') ? Math.round(window.innerHeight - vv.height - vv.offsetTop) : 0;
     $('player').style.bottom = kb > 60 ? kb + 'px' : '';
+    document.documentElement.style.setProperty('--kb', (kb > 60 ? kb : 0) + 'px');
   };
   const update = () => {
     const el = document.activeElement;
@@ -1131,9 +1135,11 @@ function bindTyping() {
     body.toggle('typing-note', on && el.id === 'noteText');
     lift();
   };
-  $('player').addEventListener('focusin', update);
-  // Moving between two fields keeps the typing layout, so look once focus has settled.
-  $('player').addEventListener('focusout', () => setTimeout(update, 0));
+  for (const el of [$('player'), $('notesPanel')]) {
+    el.addEventListener('focusin', update);
+    // Moving between two fields keeps the typing layout, so look once focus has settled.
+    el.addEventListener('focusout', () => setTimeout(update, 0));
+  }
   vv?.addEventListener('resize', lift);
   vv?.addEventListener('scroll', lift);
 }
@@ -1385,28 +1391,36 @@ function deleteNote() {
   renderNotes();
 }
 
+/** The notes sit in a panel beside the page (a sheet above the controls on phones), in the same
+ * place as the figure panel, so only one of the two is open at a time. */
 function showNotesPanel(open) {
   if (!open && editing) saveNote();
+  if (open === !$('notesPanel').hidden) return;
+  if (open) {
+    if (panelFig) closeFigure();
+    closePopups();
+  }
   $('notesPanel').hidden = !open;
+  document.body.classList.toggle('panel-open', open);
+  document.body.classList.toggle('notes-open', open);
   $('notesBtn').classList.toggle('on', open);
   $('notesBtn').setAttribute('aria-expanded', String(open));
-  if (open) {
-    $('settings').hidden = true;
-    $('volumeRow').classList.remove('open');
-    $('speedRow').classList.remove('open');
-  }
+  // The text column got narrower or wider: keep the reading place on screen.
+  if (lastIdx >= 0) requestAnimationFrame(() => scrollToSentence(lastIdx, 'auto'));
 }
 
 function goToNote(note) {
   reader.seek(note.i);
-  if (phone.matches) showNotesPanel(false); // the panel covers most of a phone screen
+  if (sheet.matches) showNotesPanel(false); // on phones the sheet covers half the screen
   requestAnimationFrame(() => scrollToSentence(note.i, 'smooth', true));
 }
 
 const noteById = (id) => notes.find((n) => n.id === id);
+const sheet = window.matchMedia('(max-width: 899px)'); // side panels become bottom sheets
 
 function bindNotes() {
   $('notesBtn').addEventListener('click', () => showNotesPanel($('notesPanel').hidden));
+  $('notesClose').addEventListener('click', () => showNotesPanel(false));
   $('addNoteBtn').addEventListener('click', () => openNoteEditor(null));
   // Buttons under the text box: keep the box focused until the click is handled (on phones, losing
   // focus first closes the keyboard and moves the buttons away from under the finger).
@@ -1532,9 +1546,8 @@ function showVolume() {
   $('muteBtn').setAttribute('aria-label', v === 0 ? 'Unmute' : 'Mute');
 }
 
-const popupsOpen = () => !$('settings').hidden || !$('notesPanel').hidden || $('volumeRow').classList.contains('open') || $('speedRow').classList.contains('open');
+const popupsOpen = () => !$('settings').hidden || $('volumeRow').classList.contains('open') || $('speedRow').classList.contains('open');
 function closePopups() {
-  showNotesPanel(false);
   $('settings').hidden = true;
   $('volumeRow').classList.remove('open');
   $('speedRow').classList.remove('open');
@@ -1597,9 +1610,7 @@ function bind() {
     scrollToSentence(Number(e.target.value), 'auto');
   });
   $('settingsBtn').addEventListener('click', () => {
-    const open = $('settings').hidden;
-    if (open) showNotesPanel(false);
-    $('settings').hidden = !open;
+    $('settings').hidden = !$('settings').hidden;
   });
   // Tapping anywhere outside the controls closes the settings (and the speed / volume pop-ups).
   // That tap only closes them: it doesn't also start reading from the sentence or open a figure.
@@ -1699,7 +1710,8 @@ function bind() {
   $('volume').addEventListener('change', () => { saveSettings(); reader.setVolume(settings.volume); });
   const narrow = window.matchMedia('(max-width: 600px)');
   $('muteBtn').addEventListener('click', () => {
-    if (narrow.matches) { $('speedRow').classList.remove('open'); $('volumeRow').classList.toggle('open'); return; }
+    // Where the volume bar is a pop-up (phones, or a side panel is open), the button opens it.
+    if (narrow.matches || document.body.classList.contains('panel-open')) { $('speedRow').classList.remove('open'); $('volumeRow').classList.toggle('open'); return; }
     if (settings.volume > 0) { volBefore = settings.volume; settings.volume = 0; } else settings.volume = volBefore || 1;
     $('volume').value = settings.volume; showVolume(); saveSettings(); reader.setVolume(settings.volume);
   });
@@ -1710,6 +1722,7 @@ function bind() {
     if (!doc || e.target.closest('input, textarea, select')) return;
     if (e.key === 'Escape' && popupsOpen()) closePopups();
     else if (e.key === 'Escape' && panelFig) closeFigure();
+    else if (e.key === 'Escape' && !$('notesPanel').hidden) showNotesPanel(false);
     else if (e.code === 'Space') { e.preventDefault(); reader.toggle(); }
     else if (e.key === 'ArrowRight') reader.next();
     else if (e.key === 'ArrowLeft') reader.prev();
